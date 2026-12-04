@@ -145,6 +145,10 @@ export const updateInvoiceSchema = z.object({
   line_items: z.array(invoiceLineItemInputSchema).min(1).optional(),
 });
 
+export const editDraftInvoiceSchema = updateInvoiceSchema.extend({
+  status: z.enum(["draft", "paid"]).optional(),
+});
+
 export const listInvoicesSchema = z.object({
   status: invoiceStatusSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),

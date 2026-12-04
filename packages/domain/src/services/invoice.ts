@@ -66,6 +66,7 @@ export type CreateInvoiceInput = {
 };
 
 export type UpdateInvoiceInput = {
+  status?: "draft" | "paid";
   currency?: InvoiceCurrency;
   client_name?: string;
   client_email?: string;
@@ -324,6 +325,10 @@ export async function updateDraftInvoice(
   const taxAmount = fields.tax_amount ?? existing.tax_amount;
 
   const updates: Record<string, unknown> = { updated_at: now };
+  if (fields.status === "paid") {
+    updates.status = "paid";
+    updates.paid_at = now;
+  }
   if (fields.client_name !== undefined) updates.client_name = fields.client_name;
   if (fields.client_email !== undefined) updates.client_email = fields.client_email;
   if (fields.client_address !== undefined)
@@ -349,11 +354,11 @@ export async function updateDraftInvoice(
   )!;
   const update = db.update(invoices).set(updates).where(editable)
     .returning({ id: invoices.id });
-  let updatedIds: { id: string }[];
+  let updatedIds: { id: string }[] | undefined;
 
   if (newLineItems) {
-    [updatedIds] = await db.batch([
-      update,
+    // Replace the items while the draft guard still matches.
+    const results = await db.batch([
       db.delete(invoiceLineItems).where(and(
         eq(invoiceLineItems.invoice_id, invoiceId),
         sql`EXISTS (SELECT 1 FROM ${invoices} WHERE ${editable})`,
@@ -365,11 +370,13 @@ export async function updateDraftInvoice(
           FROM ${invoices} WHERE ${editable}
         `),
       ),
+      update,
     ]);
+    updatedIds = results.at(-1) as { id: string }[];
   } else {
     [updatedIds] = await db.batch([update]);
   }
-  if (updatedIds.length !== 1) {
+  if (updatedIds?.length !== 1) {
     throw new ConflictError("Only draft invoices can be edited");
   }
 

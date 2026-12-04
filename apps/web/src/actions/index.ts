@@ -4,6 +4,7 @@ import {
   ConflictError,
   createDb,
   DomainError,
+  editDraftInvoiceSchema,
   invoices,
   payInvoiceSchema,
   StripeConnectionOperationConflictError,
@@ -35,6 +36,44 @@ function toActionError(error: unknown): ActionError {
 
 export const server = {
   invoice: {
+    updateDraft: defineAction({
+      accept: "json",
+      input: z.object({
+        id: z.string().uuid(),
+        fields: z.unknown().transform((input, ctx) => {
+          const parsed = editDraftInvoiceSchema.safeParse(input);
+          if (parsed.success) return parsed.data;
+          ctx.addIssue({ code: "custom", message: parsed.error.issues[0].message });
+          return z.NEVER;
+        }),
+      }),
+      handler: async ({ id, fields }, { locals }) => {
+        if (!locals.user) {
+          throw new ActionError({ code: "UNAUTHORIZED", message: "You must be logged in." });
+        }
+
+        try {
+          return await invoices.updateDraftInvoice(
+            createDb(locals.runtime.env.DB),
+            id,
+            locals.user.id,
+            fields,
+          );
+        } catch (error) {
+          if (error instanceof DomainError && error.statusCode === 404) {
+            throw new ActionError({ code: "NOT_FOUND", message: "Invoice not found." });
+          }
+          if (error instanceof ConflictError) {
+            throw new ActionError({ code: "CONFLICT", message: error.message });
+          }
+          locals.logger.error("Invoice update failed");
+          throw new ActionError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "We couldn't update this invoice. Please try again.",
+          });
+        }
+      },
+    }),
     duplicate: defineAction({
       accept: "json",
       input: z.object({ id: z.string().uuid() }).strict(),

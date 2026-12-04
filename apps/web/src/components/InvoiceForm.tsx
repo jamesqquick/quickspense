@@ -21,6 +21,7 @@ import {
 } from "./InvoiceLineItemsEditor";
 
 export type InvoiceFormValues = {
+  status?: "draft" | "paid";
   currency: InvoiceCurrency;
   client_name: string;
   client_email: string;
@@ -172,6 +173,29 @@ export function InvoiceForm({
       }}
       className="space-y-6"
     >
+      {values.status !== undefined && (
+        <Card className="p-6 space-y-2">
+          <Label htmlFor="invoice-status">Status</Label>
+          <Select
+            value={values.status}
+            onValueChange={(status) =>
+              update("status", status === "paid" ? "paid" : "draft")
+            }
+            disabled={submitting !== null}
+          >
+            <SelectTrigger id="invoice-status" aria-describedby="invoice-status-help">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="draft">Draft</SelectItem>
+              <SelectItem value="paid">Paid</SelectItem>
+            </SelectContent>
+          </Select>
+          <p id="invoice-status-help" className="text-sm text-slate-400">
+            Choose Paid to record a payment without emailing the client.
+          </p>
+        </Card>
+      )}
       <Card className="p-6 space-y-4">
         <h2 className="text-sm font-semibold text-slate-300">Client</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -292,7 +316,7 @@ export function InvoiceForm({
         <Button type="submit" disabled={submitting !== null}>
           {submitting === "primary" ? "Saving..." : submitLabel}
         </Button>
-        {secondaryAction && (
+        {secondaryAction && values.status !== "paid" && (
           <Button
             type="button"
             variant="outline"

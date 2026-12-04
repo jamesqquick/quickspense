@@ -91,19 +91,15 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   }, [invoiceId]);
 
   const update = async (values: InvoiceFormValues) => {
-    const res = await fetch(`/api/invoices/${invoiceId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildInvoicePayload(values)),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(getApiErrorMessage(data, "Failed to update invoice"));
-    }
-    const updated = (await res.json()) as InvoiceWithLineItems;
-    setInvoice(updated);
+    const fallback = "We couldn't update this invoice. Please try again.";
+    const result = await actions.invoice.updateDraft({
+      id: invoiceId,
+      fields: { ...buildInvoicePayload(values), status: values.status },
+    }).catch(() => null);
+    if (!result?.data) throw new Error(result?.error?.message || fallback);
+    setInvoice(result.data);
     setEditing(false);
-    toast.success("Invoice updated");
+    toast.success(result.data.status === "paid" ? "Invoice marked as paid" : "Invoice updated");
   };
 
   const performAction = async (
@@ -234,7 +230,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
           Edit {invoice.invoice_number}
         </h1>
         <InvoiceForm
-          initialValues={invoiceToFormValues(invoice)}
+          initialValues={{ ...invoiceToFormValues(invoice), status: "draft" }}
           onCancel={() => setEditing(false)}
           submitLabel="Save changes"
           onSubmit={update}

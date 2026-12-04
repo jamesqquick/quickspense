@@ -716,6 +716,10 @@ describe("invoices", () => {
       tax_amount: 0,
       line_items: [{ description: "Replacement", quantity: 1, unit_price: 99 }],
     },
+    {
+      status: "paid" as const,
+      line_items: [{ description: "Paid replacement", quantity: 1, unit_price: 99 }],
+    },
   ])("rejects an edit when sending commits after the draft read", async (fields) => {
     const db = createDb(env.DB);
     const user = await createTestUser(db, "edit-send-race@test.com");
@@ -776,6 +780,7 @@ describe("invoices", () => {
     `).run();
 
     await expect(invoices.updateDraftInvoice(db, invoice.id, user.id, {
+      status: "paid",
       currency: "EUR",
       tax_amount: 0,
       line_items: [{ description: "Rejected replacement", quantity: 1, unit_price: 99 }],
@@ -1024,6 +1029,40 @@ describe("invoices", () => {
     expect(updated.subtotal).toBe(5000);
     expect(updated.tax_amount).toBe(0);
     expect(updated.total).toBe(5000);
+  });
+
+  it("marks an unsent invoice as paid and saves the edited terms in the same update", async () => {
+    const db = createDb(env.DB);
+    const user = await createTestUser(db, "manual-payment@test.com");
+    const invoice = await invoices.createDraftInvoice(db, { userId: user.id, ...baseInvoice });
+    const fields = {
+      status: "paid" as const,
+      notes: "Paid by bank transfer",
+      tax_amount: 200,
+      line_items: [{ description: "Updated service", quantity: 2, unit_price: 1500 }],
+    };
+
+    const updated = await invoices.updateDraftInvoice(db, invoice.id, user.id, fields);
+    expect(updated).toMatchObject({
+      status: "paid",
+      paid_at: updated.updated_at,
+      issued_at: null,
+      stripe_connection_id: null,
+      stripe_session_id: null,
+      stripe_payment_intent_id: null,
+      notes: fields.notes,
+      subtotal: 3000,
+      tax_amount: 200,
+      total: 3200,
+      line_items: [{ ...fields.line_items[0], line_total: 3000 }],
+    });
+    await expect(invoices.listInvoices(db, user.id, { status: "paid" }))
+      .resolves.toMatchObject({ total: 1, items: [{ id: invoice.id }] });
+    await expect(invoices.markInvoiceSent(db, invoice.id, user.id, false))
+      .rejects.toBeInstanceOf(InvalidStateTransitionError);
+    await expect(invoices.updateDraftInvoice(db, invoice.id, user.id, fields))
+      .rejects.toBeInstanceOf(ConflictError);
+    expect(await invoices.getInvoice(db, invoice.id, user.id)).toEqual(updated);
   });
 
   it("allows changing a draft invoice currency to EUR", async () => {
