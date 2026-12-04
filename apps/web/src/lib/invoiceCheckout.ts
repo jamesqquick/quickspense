@@ -177,11 +177,11 @@ async function expireSession(db: Database, stripe: Stripe, invoice: Invoice, att
 async function checkoutUrl(db: Database, stripe: Stripe, invoice: Invoice, attempt: InvoiceCheckoutAttempt, session: Stripe.Checkout.Session, refreshed: StripeConnection): Promise<PayInvoiceResult> {
   const latest = await invoices.getInvoiceByPayToken(db, invoice.pay_token);
   if (latest?.status === "paid") return { status: "paid" };
-  if (latest?.stripe_void_pending || latest?.status === "void") {
-    await expireSession(db, stripe, latest, attempt, session);
+  if (!latest || latest.stripe_void_pending || latest.status === "void") {
+    await expireSession(db, stripe, latest ?? invoice, attempt, session);
     throw paymentConflict();
   }
-  if (!latest || latest.status !== "sent") throw paymentConflict();
+  if (latest.status !== "sent") throw paymentConflict();
   assertAttemptBinding(attempt, latest);
   const current = await stripeConnections.getConnectionById(db, attempt.stripe_connection_id);
   if (!current || current.user_id !== latest.user_id || current.stripe_account_id !== attempt.stripe_account_id

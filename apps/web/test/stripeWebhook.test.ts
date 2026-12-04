@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ createDb: vi.fn(() => ({})), processInvoicePay
 vi.mock("@quickspense/domain", async (original) => ({
   ...await original<typeof import("@quickspense/domain")>(), createDb: mocks.createDb,
   invoicePayments: { processInvoicePaymentEvent: mocks.processInvoicePaymentEvent, recordLegacySessionEvidence: mocks.recordLegacySessionEvidence },
-  invoices: { getInvoiceByPayToken: mocks.getInvoiceByPayToken },
+  invoices: { getInvoiceForPaymentEvent: mocks.getInvoiceByPayToken },
   stripeConnections: { getConnectionByAccountId: mocks.getConnectionByAccountId, processConnectionEvent: mocks.processConnectionEvent },
 }));
 vi.mock("@/lib/stripe", async (original) => ({

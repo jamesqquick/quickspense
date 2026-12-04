@@ -141,7 +141,14 @@ export type StripeAccountDeletionBlock =
 
 export function stripePaymentWorkResolved(userId: string) {
   return sql`NOT EXISTS (SELECT 1 FROM invoices i WHERE i.user_id = ${userId}
-    AND (i.status = 'sent' OR i.stripe_void_pending = 1))
+    AND (i.stripe_void_pending = 1 OR (i.status = 'sent' AND (
+      i.deleted_at IS NULL OR (i.manually_sent = 0 AND i.stripe_charge_scope IS NOT 'connected' AND NOT EXISTS (
+        SELECT 1 FROM invoice_legacy_session_evidence e WHERE e.invoice_id = i.id
+          AND e.stripe_session_id = i.stripe_session_id AND e.confirmed_expired = 1
+          AND e.livemode = i.stripe_livemode AND e.amount_total = i.total
+          AND e.currency = lower(i.currency) AND e.pay_token = i.pay_token
+      ))
+    ))))
     AND NOT EXISTS (SELECT 1 FROM invoice_checkout_attempts a JOIN invoices i ON i.id = a.invoice_id
       WHERE i.user_id = ${userId} AND a.state IN ('creating', 'open', 'processing', 'unknown'))`;
 }

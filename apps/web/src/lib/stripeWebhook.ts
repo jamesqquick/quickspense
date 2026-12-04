@@ -85,7 +85,7 @@ export async function handleStripeWebhook(request: Request, locals: App.Locals, 
   try {
     const db = createDb(env.DB);
     // Old platform sessions may contain only pay_token. The ledger still requires their exact known session and classified mode.
-    const legacyInvoice = endpointScope === "platform" ? await invoices.getInvoiceByPayToken(db, payToken) : null;
+    const legacyInvoice = endpointScope === "platform" ? await invoices.getInvoiceForPaymentEvent(db, payToken) : null;
     const invoiceId = metadataInvoiceId || legacyInvoice?.id;
     if (!invoiceId) {
       locals.logger.warn("Stripe webhook has no bound invoice", context);

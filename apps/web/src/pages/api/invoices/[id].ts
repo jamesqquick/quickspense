@@ -5,6 +5,7 @@ import {
   createDb,
   DomainError,
 } from "@quickspense/domain";
+import { deleteInvoice } from "@/lib/invoiceVoid";
 
 export const GET: APIRoute = async ({ params, locals }) => {
   const user = locals.user!;
@@ -64,24 +65,23 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
 };
 
 export const DELETE: APIRoute = async ({ params, locals }) => {
+  const user = locals.user;
+  if (!user) return new Response(null, { status: 401 });
   try {
-    const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
-    const invoiceId = params.id!;
-
-    await invoices.deleteInvoice(db, invoiceId, user.id);
+    const env = locals.runtime.env;
+    await deleteInvoice(createDb(env.DB), params.id!, user.id, env);
     return new Response(null, { status: 204 });
   } catch (e: unknown) {
-    if (e instanceof DomainError) {
-      return new Response(JSON.stringify({ error: e.message }), {
-        status: e.statusCode,
+    if (e instanceof DomainError && e.statusCode === 404) {
+      return new Response(JSON.stringify({ error: "Invoice not found." }), {
+        status: 404,
         headers: { "Content-Type": "application/json" },
       });
     }
-    locals.logger.error("Delete invoice error", { error: e });
+    locals.logger.error("Invoice deletion failed");
     return new Response(
-      JSON.stringify({ error: "Internal server error" }),
-      { status: 500, headers: { "Content-Type": "application/json" } },
+      JSON.stringify({ error: "We couldn't finish deleting this invoice. Please try again." }),
+      { status: 503, headers: { "Content-Type": "application/json" } },
     );
   }
 };

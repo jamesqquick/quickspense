@@ -473,6 +473,7 @@ export const invoices = sqliteTable(
     manually_sent: integer("manually_sent", { mode: "boolean" }).notNull().default(false),
     created_at: text("created_at").notNull().default(sql`(datetime('now'))`),
     updated_at: text("updated_at").notNull().default(sql`(datetime('now'))`),
+    deleted_at: text("deleted_at"),
   },
   (table) => [
     index("idx_invoices_user_status").on(table.user_id, table.status),

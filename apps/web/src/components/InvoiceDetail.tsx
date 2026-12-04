@@ -106,56 +106,55 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     toast.success("Invoice saved");
   };
 
-  const performAction = async (
-    path: string,
-    method: "POST" | "DELETE" = "POST",
-  ) => {
-    const sending = path.endsWith("/send");
+  const performSend = async () => {
     setActionPending(true);
     try {
-      const res = await fetch(path, { method });
-      if (!res.ok && res.status !== 204) {
+      const res = await fetch(`/api/invoices/${invoiceId}/send`, { method: "POST" });
+      if (!res.ok) {
         const data = (await res.json().catch(() => null)) as
           | { error?: string; invoice?: InvoiceWithLineItems }
           | null;
-        if (sending) {
-          setDevEmailSkipped(null);
-          const updated = data?.invoice ?? await fetch(`/api/invoices/${invoiceId}`)
-            .then((response) => response.ok ? response.json<InvoiceWithLineItems>() : null)
-            .catch(() => null);
-          if (updated?.id === invoiceId) {
-            setInvoice(updated);
-          } else {
-            setSendUnconfirmed(true);
-          }
+        setDevEmailSkipped(null);
+        const updated = data?.invoice ?? await fetch(`/api/invoices/${invoiceId}`)
+          .then((response) => response.ok ? response.json<InvoiceWithLineItems>() : null)
+          .catch(() => null);
+        if (updated?.id === invoiceId) {
+          setInvoice(updated);
+        } else {
+          setSendUnconfirmed(true);
         }
         toast.error(getApiErrorMessage(data, "Action failed"));
         return;
       }
-      if (sending) {
-        const data = (await res.json().catch(() => null)) as
-          | (InvoiceWithLineItems & { dev_email_skipped?: boolean; dev_pay_url?: string })
-          | null;
-        if (data) {
-          if (data.dev_email_skipped && data.dev_pay_url) {
-            setDevEmailSkipped(data.dev_pay_url);
-          } else {
-            setDevEmailSkipped(null);
-          }
-          setInvoice(data);
-        } else {
-          setSendUnconfirmed(true);
-        }
-        toast.success("Invoice sent");
-      } else if (method === "DELETE") {
-        navigateWithFlashToast("/invoices", "success", "Invoice deleted");
-        return;
+      const data = (await res.json().catch(() => null)) as
+        | (InvoiceWithLineItems & { dev_email_skipped?: boolean; dev_pay_url?: string })
+        | null;
+      if (data) {
+        setDevEmailSkipped(data.dev_email_skipped ? data.dev_pay_url ?? null : null);
+        setInvoice(data);
       } else {
-        load();
+        setSendUnconfirmed(true);
       }
+      toast.success("Invoice sent");
     } catch (e) {
-      if (sending) setSendUnconfirmed(true);
+      setSendUnconfirmed(true);
       toast.error(e instanceof Error ? e.message : "Action failed");
+    } finally {
+      setActionPending(false);
+    }
+  };
+
+  const performDelete = async () => {
+    setActionPending(true);
+    try {
+      const { error } = await actions.invoice.delete({ id: invoiceId });
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      navigateWithFlashToast("/invoices", "success", "Invoice deleted");
+    } catch {
+      toast.error("We couldn't finish deleting this invoice. Please try again.");
     } finally {
       setActionPending(false);
     }
@@ -206,10 +205,10 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     setConfirm({
       title: "Delete invoice?",
       description:
-        "This permanently removes the invoice and its line items. This cannot be undone.",
+        "This removes the invoice from Quickspense and disables its pay link. Existing payments won’t be refunded.",
       confirmLabel: "Delete",
       variant: "destructive",
-      run: () => performAction(`/api/invoices/${invoiceId}`, "DELETE"),
+      run: performDelete,
     });
   };
 
@@ -253,7 +252,6 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   }
 
   const payUrl = `${window.location.origin}/pay/${invoice.pay_token}`;
-  const canDelete = invoice.status === "draft" || invoice.status === "void";
   const canEdit =
     invoice.stripe_charge_scope === null &&
     invoice.stripe_connection_id === null &&
@@ -315,7 +313,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
             <Button
               type="button"
               disabled={actionPending}
-              onClick={() => performAction(`/api/invoices/${invoiceId}/send`)}
+              onClick={performSend}
               className="w-full sm:w-auto"
             >
               <Send aria-hidden="true" />
@@ -327,7 +325,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
               type="button"
               variant="outline"
               disabled={actionPending}
-              onClick={() => performAction(`/api/invoices/${invoiceId}/send`)}
+              onClick={performSend}
               className="w-full sm:w-auto"
             >
               <Send aria-hidden="true" />
@@ -372,17 +370,15 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
               >
                 Duplicate
               </DropdownMenuItem>
-              {(canDelete || canVoid) && <DropdownMenuSeparator />}
-              {canDelete && (
-                <DropdownMenuItem
-                  disabled={actionPending}
-                  className="text-red-400 focus:text-red-300"
-                  onSelect={requestDelete}
-                >
-                  <Trash2 aria-hidden="true" />
-                  Delete
-                </DropdownMenuItem>
-              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                disabled={actionPending}
+                className="text-red-400 focus:text-red-300"
+                onSelect={requestDelete}
+              >
+                <Trash2 aria-hidden="true" />
+                Delete
+              </DropdownMenuItem>
               {canVoid && (
                 <DropdownMenuItem
                   disabled={actionPending}

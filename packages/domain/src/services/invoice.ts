@@ -226,7 +226,7 @@ export async function getInvoice(
   const [row] = await db
     .select()
     .from(invoices)
-    .where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId)));
+    .where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId), isNull(invoices.deleted_at)));
   if (!row) return null;
 
   const items = await db
@@ -273,7 +273,7 @@ export async function getInvoiceByPayToken(
   const [row] = await db
     .select()
     .from(invoices)
-    .where(eq(invoices.pay_token, token));
+    .where(and(eq(invoices.pay_token, token), isNull(invoices.deleted_at)));
   if (!row) return null;
 
   const items = await db
@@ -288,6 +288,12 @@ export async function getInvoiceByPayToken(
   };
 }
 
+/** Signed payment events can still reference a deleted invoice. */
+export async function getInvoiceForPaymentEvent(db: Database, token: string): Promise<Invoice | null> {
+  const [row] = await db.select().from(invoices).where(eq(invoices.pay_token, token));
+  return (row as Invoice | undefined) ?? null;
+}
+
 export async function listInvoices(
   db: Database,
   userId: string,
@@ -295,7 +301,7 @@ export async function listInvoices(
 ): Promise<PaginatedResult<Invoice>> {
   const { status, limit = 20, offset = 0 } = opts;
 
-  const conditions: SQL[] = [eq(invoices.user_id, userId)];
+  const conditions: SQL[] = [eq(invoices.user_id, userId), isNull(invoices.deleted_at)];
   if (status) conditions.push(eq(invoices.status, status));
   const where = and(...conditions);
 
@@ -390,6 +396,7 @@ async function saveManualInvoice(
   const editable = and(
     eq(invoices.id, invoiceId),
     eq(invoices.user_id, userId),
+    isNull(invoices.deleted_at),
     eq(invoices.status, existing.status),
     eq(invoices.updated_at, existing.updated_at),
     isNull(invoices.stripe_charge_scope),
@@ -437,34 +444,39 @@ async function saveManualInvoice(
   return updated;
 }
 
-/**
- * Delete an invoice. Only `draft` and `void` invoices can be deleted.
- * Sent or paid invoices must be voided first to preserve an audit trail and
- * avoid breaking active Stripe Checkout sessions.
- *
- * Line items are removed automatically via the `ON DELETE CASCADE` foreign key.
- */
+/** Stop new Checkout sessions and prevent a draft from being sent during deletion. */
+export async function beginInvoiceDeletion(
+  db: Database,
+  invoiceId: string,
+  userId: string,
+): Promise<Invoice & { deleted_at: string | null }> {
+  const [row] = await db.update(invoices)
+    .set({
+      stripe_void_pending: sql`CASE
+        WHEN ${invoices.deleted_at} IS NULL AND ${invoices.status} IN ('draft', 'sent') THEN 1
+        ELSE ${invoices.stripe_void_pending}
+      END`,
+    })
+    .where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId)))
+    .returning();
+  if (!row) throw new NotFoundError("Invoice", invoiceId);
+  return row as Invoice & { deleted_at: string | null };
+}
+
+/** Hide the invoice while preserving its number and any payment history. */
 export async function deleteInvoice(
   db: Database,
   invoiceId: string,
   userId: string,
 ): Promise<void> {
-  const existing = await getInvoice(db, invoiceId, userId);
-  if (!existing) throw new NotFoundError("Invoice", invoiceId);
-  if (existing.status !== "draft" && existing.status !== "void") {
-    throw new ConflictError(
-      "Only draft or void invoices can be deleted. Void the invoice first.",
-    );
-  }
-  const deleted = await db
-    .delete(invoices)
-    .where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId),
-      sql`${invoices.status} IN ('draft', 'void') AND ${invoices.stripe_void_pending} = 0`,
-      sql`NOT EXISTS (SELECT 1 FROM invoice_checkout_attempts a WHERE a.invoice_id = ${invoices.id})`,
-      sql`NOT EXISTS (SELECT 1 FROM stripe_webhook_events e WHERE e.invoice_id = ${invoices.id})`,
-      sql`NOT EXISTS (SELECT 1 FROM invoice_legacy_session_evidence e WHERE e.invoice_id = ${invoices.id})`,
-    )).returning({ id: invoices.id });
-  if (deleted.length !== 1) throw new ConflictError("Resolve pending payments or retain this invoice's payment history before deleting it");
+  const [deleted] = await db.update(invoices)
+    .set({
+      deleted_at: sql`COALESCE(${invoices.deleted_at}, ${new Date().toISOString()})`,
+      stripe_void_pending: false,
+    })
+    .where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId)))
+    .returning({ id: invoices.id });
+  if (!deleted) throw new NotFoundError("Invoice", invoiceId);
 }
 
 /** Transition draft -> sent. Returns the updated invoice for email caller. */
@@ -515,6 +527,8 @@ export async function markInvoiceSent(
     WHERE ${invoices.id} = ${invoiceId}
       AND ${invoices.user_id} = ${userId}
       AND ${invoices.status} = 'draft'
+      AND ${invoices.deleted_at} IS NULL
+      AND ${invoices.stripe_void_pending} = 0
       AND EXISTS (SELECT 1 FROM ready_connection)
   `);
 
@@ -524,6 +538,9 @@ export async function markInvoiceSent(
     if (updated.status === "sent" && updated.stripe_charge_scope !== null) return updated;
     if (updated.status !== "draft") {
       throw new InvalidStateTransitionError(updated.status, "sent");
+    }
+    if (updated.stripe_void_pending) {
+      throw new ConflictError("This invoice cannot be sent while it is being cancelled.");
     }
     throw new NoReadyStripeConnectionError();
   }

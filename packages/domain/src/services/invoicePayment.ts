@@ -46,6 +46,7 @@ function readyInvoice(invoiceId: string, livemode: boolean, expectedAuthorizatio
   return sql`EXISTS (
     SELECT 1 FROM invoices i JOIN stripe_connections c ON c.id = i.stripe_connection_id
     WHERE i.id = ${invoiceId} AND i.status = 'sent' AND i.issued_at IS NOT NULL
+      AND i.deleted_at IS NULL
       AND i.stripe_charge_scope = 'connected' AND i.stripe_livemode = ${livemode}
       AND i.stripe_account_id = c.stripe_account_id AND i.user_id = c.user_id
       AND i.stripe_livemode = c.livemode
@@ -356,12 +357,12 @@ export async function beginInvoiceVoid(
   const [row] = await db.update(invoices).set({ stripe_void_pending: true, updated_at: now.toISOString() })
     .where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId),
       eq(invoices.manually_sent, false),
-      sql`${invoices.status} IN ('draft', 'sent')`, sql`${invoices.paid_at} IS NULL`,
+      sql`${invoices.deleted_at} IS NULL AND ${invoices.status} IN ('draft', 'sent')`, sql`${invoices.paid_at} IS NULL`,
       sql`${invoices.stripe_payment_intent_id} IS NULL`,
       sql`NOT EXISTS (SELECT 1 FROM invoice_checkout_attempts a WHERE a.invoice_id = ${invoices.id} AND a.state = 'paid')`,
     )).returning();
   if (row) return row as Invoice;
-  const [existing] = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId)));
+  const [existing] = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId), sql`${invoices.deleted_at} IS NULL`));
   if (!existing) throw new NotFoundError("Invoice", invoiceId);
   if (existing.status === "void") return existing as Invoice;
   if (existing.manually_sent) {
@@ -390,7 +391,7 @@ export async function finalizeInvoiceVoid(
 ): Promise<Invoice> {
   const [row] = await db.update(invoices).set({ status: "void", stripe_void_pending: false, updated_at: now.toISOString() })
     .where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId), eq(invoices.stripe_void_pending, true),
-      sql`${invoices.status} IN ('draft', 'sent')`, sql`${invoices.paid_at} IS NULL`,
+      sql`${invoices.deleted_at} IS NULL AND ${invoices.status} IN ('draft', 'sent')`, sql`${invoices.paid_at} IS NULL`,
       sql`${invoices.stripe_payment_intent_id} IS NULL`,
       sql`NOT EXISTS (SELECT 1 FROM invoice_checkout_attempts a
         WHERE a.invoice_id = ${invoices.id} AND a.state NOT IN ('failed', 'expired'))`,
@@ -409,7 +410,7 @@ export async function finalizeInvoiceVoid(
         OR (${invoices.stripe_charge_scope} = 'platform' AND ${invoices.stripe_session_id} IS NOT NULL))`,
     )).returning();
   if (row) return row as Invoice;
-  const [existing] = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId)));
+  const [existing] = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId), sql`${invoices.deleted_at} IS NULL`));
   if (!existing) throw new NotFoundError("Invoice", invoiceId);
   if (existing.status === "void") return existing as Invoice;
   throw new ConflictError("Resolve outstanding Stripe payments before voiding this invoice");

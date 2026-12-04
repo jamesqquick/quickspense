@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { attemptFixture, invoiceFixture, paymentEnv, sessionFixture } from "./helpers/invoicePayment";
 
-const mocks = vi.hoisted(() => ({ begin: vi.fn(), cancel: vi.fn(), list: vi.fn(), finalize: vi.fn(), getInvoice: vi.fn(), expiration: vi.fn(), evidence: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), useRealStripe: false }));
+const mocks = vi.hoisted(() => ({ begin: vi.fn(), cancel: vi.fn(), list: vi.fn(), finalize: vi.fn(), beginDelete: vi.fn(), delete: vi.fn(), expiration: vi.fn(), evidence: vi.fn(), retrieve: vi.fn(), expire: vi.fn(), useRealStripe: false }));
 vi.mock("@quickspense/domain", async (original) => ({
   ...await original<typeof import("@quickspense/domain")>(),
   invoicePayments: { beginInvoiceVoid: mocks.begin, cancelUnstartedCheckoutAttempts: mocks.cancel,
     listCheckoutAttempts: mocks.list, finalizeInvoiceVoid: mocks.finalize, recordCheckoutSessionExpiration: mocks.expiration, recordLegacySessionEvidence: mocks.evidence },
-  invoices: { getInvoice: mocks.getInvoice },
+  invoices: { beginInvoiceDeletion: mocks.beginDelete, deleteInvoice: mocks.delete },
 }));
 vi.mock("@/lib/stripe", async (original) => {
   const stripe = await original<typeof import("@/lib/stripe")>();
@@ -15,13 +15,13 @@ vi.mock("@/lib/stripe", async (original) => {
       : { checkout: { sessions: { retrieve: mocks.retrieve, expire: mocks.expire } } },
   };
 });
-import { voidInvoice } from "@/lib/invoiceVoid";
+import { deleteInvoice, voidInvoice } from "@/lib/invoiceVoid";
 
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.useRealStripe = false;
   mocks.begin.mockResolvedValue(invoiceFixture({ stripe_void_pending: true }));
-  mocks.getInvoice.mockResolvedValue(invoiceFixture({ status: "void" }));
+  mocks.beginDelete.mockResolvedValue({ ...invoiceFixture({ stripe_void_pending: true }), deleted_at: null });
   mocks.cancel.mockResolvedValue(0);
   mocks.list.mockResolvedValue([attemptFixture({ state: "open", stripe_session_id: "cs_test_contract" })]);
   mocks.retrieve.mockResolvedValue(sessionFixture());
@@ -29,6 +29,40 @@ beforeEach(() => {
   mocks.expiration.mockResolvedValue(attemptFixture({ state: "expired" }));
   mocks.finalize.mockResolvedValue(invoiceFixture({ status: "void" }));
   mocks.evidence.mockResolvedValue(true);
+});
+
+describe("invoice deletion", () => {
+  it("expires an open Checkout session before hiding a sent invoice", async () => {
+    await deleteInvoice({} as never, "invoice_issuer", "issuer", paymentEnv);
+    expect(mocks.beginDelete.mock.invocationCallOrder[0]).toBeLessThan(mocks.retrieve.mock.invocationCallOrder[0]);
+    expect(mocks.expiration.mock.invocationCallOrder[0]).toBeLessThan(mocks.delete.mock.invocationCallOrder[0]);
+    expect(mocks.finalize).not.toHaveBeenCalled();
+  });
+
+  it("hides a sent invoice while its payment is still processing", async () => {
+    mocks.retrieve.mockResolvedValue(sessionFixture({ status: "complete", payment_status: "unpaid" }));
+    await deleteInvoice({} as never, "invoice_issuer", "issuer", paymentEnv);
+    expect(mocks.expire).not.toHaveBeenCalled();
+    expect(mocks.delete).toHaveBeenCalledWith({}, "invoice_issuer", "issuer");
+  });
+
+  it("finishes deletion if Checkout completes during the expiration request", async () => {
+    mocks.retrieve.mockResolvedValueOnce(sessionFixture())
+      .mockResolvedValueOnce(sessionFixture({ status: "complete", payment_status: "unpaid" }));
+    mocks.expire.mockRejectedValueOnce(new Error("Session is no longer open"));
+    await deleteInvoice({} as never, "invoice_issuer", "issuer", paymentEnv);
+    expect(mocks.retrieve).toHaveBeenCalledTimes(2);
+    expect(mocks.expiration).not.toHaveBeenCalled();
+    expect(mocks.delete).toHaveBeenCalledOnce();
+  });
+
+  it("can retry when Stripe could not expire an open session", async () => {
+    mocks.expire.mockRejectedValueOnce(new Error("network"));
+    await expect(deleteInvoice({} as never, "invoice_issuer", "issuer", paymentEnv)).rejects.toThrow("network");
+    expect(mocks.delete).not.toHaveBeenCalled();
+    await deleteInvoice({} as never, "invoice_issuer", "issuer", paymentEnv);
+    expect(mocks.delete).toHaveBeenCalledOnce();
+  });
 });
 
 describe("safe invoice void orchestration", () => {
@@ -74,7 +108,7 @@ describe("safe invoice void orchestration", () => {
     mocks.expire.mockResolvedValue(sessionFixture({ metadata: { pay_token: invoiceFixture().pay_token }, status: "expired" }));
     await voidInvoice({} as never, "invoice_issuer", "issuer", paymentEnv);
     expect(mocks.retrieve).toHaveBeenCalledWith("cs_test_contract");
-    expect(mocks.expire).toHaveBeenCalledWith("cs_test_contract");
+    expect(mocks.expire).toHaveBeenCalledWith("cs_test_contract", {}, undefined);
     expect(mocks.evidence).toHaveBeenCalledWith({}, expect.objectContaining({ sessionStatus: "expired", livemode: false }));
   });
   it("keeps sent historical session-less invoices blocked for operator verification", async () => {
