@@ -1105,6 +1105,21 @@ describe("invoices", () => {
     expect((await sendTestInvoice(db, invoice.id, user.id)).stripe_charge_scope).toBe("connected");
   });
 
+  it("rejects stale edits that would undo a newer manual payment", async () => {
+    const db = createDb(env.DB);
+    const user = await createTestUser(db, "manual-stale-edit@test.com");
+    const draft = await invoices.createDraftInvoice(db, { ...baseInvoice, userId: user.id });
+    const paid = await invoices.updateManualInvoice(db, draft.id, user.id, {
+      status: "paid",
+    }, draft.updated_at);
+
+    await expect(invoices.updateManualInvoice(db, draft.id, user.id, {
+      status: "draft",
+      line_items: [{ description: "Stale edit", quantity: 1, unit_price: 99 }],
+    }, draft.updated_at)).rejects.toThrow(/changed since you opened it/i);
+    expect(await invoices.getInvoice(db, draft.id, user.id)).toEqual(paid);
+  });
+
   it("allows changing a draft invoice currency to EUR", async () => {
     const db = createDb(env.DB);
     const user = await createTestUser(db, "update-currency@test.com");

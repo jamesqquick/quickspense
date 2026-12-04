@@ -147,6 +147,10 @@ describe("invoice checkout ledger migrations", () => {
     expect(manual).toMatchObject({ status: "sent", stripe_charge_scope: null });
     await expect(payments.reserveCheckoutAttempt(f.database, { ...f.input, payToken: manual.pay_token }, now))
       .rejects.toBeInstanceOf(ConflictError);
+    await expect(payments.beginInvoiceVoid(f.database, manual.id, f.userId))
+      .rejects.toThrow(/edit this invoice and choose void/i);
+    expect(await updateManualInvoice(f.database, manual.id, f.userId, { status: "void" }))
+      .toMatchObject({ status: "void", stripe_void_pending: false });
   });
 
   it("rejects manual overrides before and after Stripe confirms payment", async () => {

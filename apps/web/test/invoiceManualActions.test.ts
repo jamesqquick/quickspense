@@ -25,6 +25,7 @@ vi.mock("astro:actions", async () => import("../node_modules/astro/dist/actions/
 import { server } from "@/actions/index";
 
 const id = "11111111-1111-4111-8111-111111111111";
+const expectedUpdatedAt = "2026-12-04T18:00:00.000Z";
 
 function context(authenticated = true) {
   return {
@@ -38,7 +39,7 @@ function context(authenticated = true) {
 }
 
 const update = (fields: unknown, authenticated = true) =>
-  server.invoice.updateManual.call(context(authenticated) as never, { id, fields });
+  server.invoice.updateManual.call(context(authenticated) as never, { id, fields, expectedUpdatedAt });
 
 beforeEach(() => vi.resetAllMocks());
 
@@ -49,11 +50,19 @@ describe("manual invoice update Action", () => {
     mocks.updateManualInvoice.mockResolvedValue(updated);
 
     expect((await update(fields)).data).toEqual(updated);
-    expect(mocks.updateManualInvoice).toHaveBeenCalledWith({}, id, "issuer", fields);
+    expect(mocks.updateManualInvoice).toHaveBeenCalledWith({}, id, "issuer", fields, expectedUpdatedAt);
   });
 
   it("rejects an unknown status", async () => {
     expect((await update({ status: "unknown" })).error).toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.updateManualInvoice).not.toHaveBeenCalled();
+  });
+
+  it("requires the version shown in the edit form", async () => {
+    const result = await server.invoice.updateManual.call(context() as never, {
+      id, fields: { status: "draft" },
+    });
+    expect(result.error).toMatchObject({ code: "BAD_REQUEST" });
     expect(mocks.updateManualInvoice).not.toHaveBeenCalled();
   });
 

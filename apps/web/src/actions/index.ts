@@ -68,6 +68,7 @@ export const server = {
       accept: "json",
       input: z.object({
         id: z.string().uuid(),
+        expectedUpdatedAt: z.string().min(1),
         fields: z.unknown().transform((input, ctx) => {
           const parsed = updateManualInvoiceSchema.safeParse(input);
           if (parsed.success) return parsed.data;
@@ -75,7 +76,7 @@ export const server = {
           return z.NEVER;
         }),
       }),
-      handler: async ({ id, fields }, { locals }) => {
+      handler: async ({ id, fields, expectedUpdatedAt }, { locals }) => {
         if (!locals.user) {
           throw new ActionError({ code: "UNAUTHORIZED", message: "You must be logged in." });
         }
@@ -86,6 +87,7 @@ export const server = {
             id,
             locals.user.id,
             fields,
+            expectedUpdatedAt,
           );
         } catch (error) {
           if (error instanceof DomainError && error.statusCode === 404) {

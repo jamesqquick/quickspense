@@ -355,6 +355,7 @@ export async function beginInvoiceVoid(
 ): Promise<Invoice> {
   const [row] = await db.update(invoices).set({ stripe_void_pending: true, updated_at: now.toISOString() })
     .where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId),
+      eq(invoices.manually_sent, false),
       sql`${invoices.status} IN ('draft', 'sent')`, sql`${invoices.paid_at} IS NULL`,
       sql`${invoices.stripe_payment_intent_id} IS NULL`,
       sql`NOT EXISTS (SELECT 1 FROM invoice_checkout_attempts a WHERE a.invoice_id = ${invoices.id} AND a.state = 'paid')`,
@@ -363,6 +364,9 @@ export async function beginInvoiceVoid(
   const [existing] = await db.select().from(invoices).where(and(eq(invoices.id, invoiceId), eq(invoices.user_id, userId)));
   if (!existing) throw new NotFoundError("Invoice", invoiceId);
   if (existing.status === "void") return existing as Invoice;
+  if (existing.manually_sent) {
+    throw new ConflictError("Edit this invoice and choose Void to change its status.");
+  }
   throw new ConflictError("A paid invoice cannot be voided");
 }
 

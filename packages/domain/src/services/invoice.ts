@@ -327,8 +327,9 @@ export function updateManualInvoice(
   invoiceId: string,
   userId: string,
   fields: UpdateInvoiceInput & { status?: InvoiceStatus },
+  expectedUpdatedAt?: string,
 ): Promise<InvoiceWithLineItems> {
-  return saveManualInvoice(db, invoiceId, userId, fields, false);
+  return saveManualInvoice(db, invoiceId, userId, fields, false, expectedUpdatedAt);
 }
 
 async function saveManualInvoice(
@@ -337,6 +338,7 @@ async function saveManualInvoice(
   userId: string,
   fields: UpdateInvoiceInput & { status?: InvoiceStatus },
   draftOnly: boolean,
+  expectedUpdatedAt?: string,
 ): Promise<InvoiceWithLineItems> {
   const currency =
     fields.currency === undefined
@@ -347,8 +349,14 @@ async function saveManualInvoice(
   if (draftOnly && existing.status !== "draft") {
     throw new ConflictError("Only draft invoices can be edited");
   }
+  if (expectedUpdatedAt !== undefined && expectedUpdatedAt !== existing.updated_at) {
+    throw new ConflictError("This invoice changed since you opened it. Refresh and try again.");
+  }
 
-  const now = new Date().toISOString();
+  const previousUpdate = Date.parse(existing.updated_at);
+  const now = new Date(
+    Math.max(Date.now(), Number.isFinite(previousUpdate) ? previousUpdate + 1 : 0),
+  ).toISOString();
   const newLineItems = fields.line_items;
   const taxAmount = fields.tax_amount ?? existing.tax_amount;
 

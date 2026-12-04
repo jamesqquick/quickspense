@@ -61,6 +61,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [actionPending, setActionPending] = useState(false);
+  const [sendUnconfirmed, setSendUnconfirmed] = useState(false);
   const [devEmailSkipped, setDevEmailSkipped] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
 
@@ -93,9 +94,11 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
 
   const update = async (values: InvoiceFormValues) => {
     const fallback = "We couldn't update this invoice. Please try again.";
+    if (!invoice) throw new Error(fallback);
     const result = await actions.invoice.updateManual({
       id: invoiceId,
       fields: buildInvoicePayload(values),
+      expectedUpdatedAt: invoice.updated_at,
     }).catch(() => null);
     if (!result?.data) throw new Error(result?.error?.message || fallback);
     setInvoice(result.data);
@@ -107,14 +110,29 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     path: string,
     method: "POST" | "DELETE" = "POST",
   ) => {
+    const sending = path.endsWith("/send");
     setActionPending(true);
     try {
       const res = await fetch(path, { method });
       if (!res.ok && res.status !== 204) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(getApiErrorMessage(data, "Action failed"));
+        const data = (await res.json().catch(() => null)) as
+          | { error?: string; invoice?: InvoiceWithLineItems }
+          | null;
+        if (sending) {
+          setDevEmailSkipped(null);
+          const updated = data?.invoice ?? await fetch(`/api/invoices/${invoiceId}`)
+            .then((response) => response.ok ? response.json<InvoiceWithLineItems>() : null)
+            .catch(() => null);
+          if (updated?.id === invoiceId) {
+            setInvoice(updated);
+          } else {
+            setSendUnconfirmed(true);
+          }
+        }
+        toast.error(getApiErrorMessage(data, "Action failed"));
+        return;
       }
-      if (path.endsWith("/send")) {
+      if (sending) {
         const data = (await res.json().catch(() => null)) as
           | (InvoiceWithLineItems & { dev_email_skipped?: boolean; dev_pay_url?: string })
           | null;
@@ -125,8 +143,10 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
             setDevEmailSkipped(null);
           }
           setInvoice(data);
-        } else load();
-        if (path.endsWith("/send")) toast.success("Invoice sent");
+        } else {
+          setSendUnconfirmed(true);
+        }
+        toast.success("Invoice sent");
       } else if (method === "DELETE") {
         navigateWithFlashToast("/invoices", "success", "Invoice deleted");
         return;
@@ -134,6 +154,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
         load();
       }
     } catch (e) {
+      if (sending) setSendUnconfirmed(true);
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
       setActionPending(false);
@@ -218,6 +239,17 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
 
   if (!invoice) {
     return <p className="text-slate-400">Invoice not found.</p>;
+  }
+
+  if (sendUnconfirmed) {
+    return (
+      <Card className="p-6 space-y-3">
+        <p role="status">Refresh the invoice to check its status before trying to send again.</p>
+        <Button type="button" onClick={() => window.location.reload()}>
+          Refresh invoice
+        </Button>
+      </Card>
+    );
   }
 
   const payUrl = `${window.location.origin}/pay/${invoice.pay_token}`;

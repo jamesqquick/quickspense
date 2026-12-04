@@ -263,16 +263,22 @@ sessions overwritten in the old single-session invoice field:
    Resend affected events from Stripe after verified recovery. A retryable 503
    means reconciliation has not committed, not that the event can be discarded.
 
-Apply migrations `0008` through `0015` before serving the updated web app and
+Apply migrations `0008` through `0016` before serving the updated web app and
 deploy compatible domain/web/worker builds together. Both webhook endpoints must
 remain reachable. Verify the migration history first: `0000_baseline.sql` is a
 Drizzle snapshot overlapping the operational `0001` and `0002` migrations. The
-tests exercise the operational `0001` through `0015` chain and populated upgrades;
+tests exercise the operational `0001` through `0016` chain and populated upgrades;
 do not blindly apply both baseline and initial migrations to a fresh database.
+
+Workers Builds deploys `main` on merge and does not apply D1 migrations.
+Apply `0016_manual_invoice_status.sql` to production D1 before merging code
+that queries `manually_sent`.
 
 To roll back payment initiation, disable new checkout creation while retaining
 the ledger, additive schema, and webhook reconciliation. Never restore the old
 platform-owned Checkout path as a rollback strategy.
+Once manually sent invoices exist, use a rollback build that still excludes
+them from Quickspense email resends and online payment.
 
 Run automated verification separately from the build:
 
