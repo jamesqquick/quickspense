@@ -49,7 +49,7 @@ export function PublicInvoiceView({
     );
   }
 
-  const isPayable = invoice.status === "sent";
+  const isPayable = invoice.status === "sent" && invoice.payment_available;
   const isPaid = invoice.status === "paid";
   const isVoid = invoice.status === "void";
   const isProcessing = isPayable && (processing || invoice.payment_processing);

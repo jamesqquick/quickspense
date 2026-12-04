@@ -36,6 +36,7 @@ export function invoiceToFormValues(
   invoice: InvoiceWithLineItems,
 ): InvoiceFormValues {
   return {
+    status: invoice.status,
     currency: invoice.currency,
     client_name: invoice.client_name,
     client_email: invoice.client_email,
@@ -92,14 +93,14 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
 
   const update = async (values: InvoiceFormValues) => {
     const fallback = "We couldn't update this invoice. Please try again.";
-    const result = await actions.invoice.updateDraft({
+    const result = await actions.invoice.updateManual({
       id: invoiceId,
-      fields: { ...buildInvoicePayload(values), status: values.status },
+      fields: buildInvoicePayload(values),
     }).catch(() => null);
     if (!result?.data) throw new Error(result?.error?.message || fallback);
     setInvoice(result.data);
     setEditing(false);
-    toast.success(result.data.status === "paid" ? "Invoice marked as paid" : "Invoice updated");
+    toast.success("Invoice saved");
   };
 
   const performAction = async (
@@ -221,26 +222,27 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
 
   const payUrl = `${window.location.origin}/pay/${invoice.pay_token}`;
   const canDelete = invoice.status === "draft" || invoice.status === "void";
-  const canVoid = invoice.status === "sent";
+  const canEdit =
+    invoice.stripe_charge_scope === null &&
+    invoice.stripe_connection_id === null &&
+    invoice.stripe_account_id === null &&
+    invoice.stripe_livemode === null &&
+    invoice.stripe_session_id === null &&
+    invoice.stripe_payment_intent_id === null &&
+    !invoice.stripe_void_pending &&
+    invoice.stripe_checkout_attempt === 0;
+  const canVoid = invoice.status === "sent" && !canEdit;
 
-  if (editing && invoice.status === "draft") {
+  if (editing && canEdit) {
     return (
       <div className="space-y-4">
         <h1 className="text-2xl font-bold text-white">
           Edit {invoice.invoice_number}
         </h1>
         <InvoiceForm
-          initialValues={{ ...invoiceToFormValues(invoice), status: "draft" }}
+          initialValues={invoiceToFormValues(invoice)}
           onCancel={() => setEditing(false)}
-          submitLabel="Save changes"
           onSubmit={update}
-          secondaryAction={{
-            label: "Save & send",
-            onClick: async (values) => {
-              await update(values);
-              await performAction(`/api/invoices/${invoiceId}/send`);
-            },
-          }}
         />
       </div>
     );
@@ -265,29 +267,30 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
           role="group"
           aria-label="Invoice actions"
         >
-          {invoice.status === "draft" && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditing(true)}
-                className="hidden w-full sm:inline-flex sm:w-auto"
-              >
-                <Pencil aria-hidden="true" />
-                Edit
-              </Button>
-              <Button
-                type="button"
-                disabled={actionPending}
-                onClick={() => performAction(`/api/invoices/${invoiceId}/send`)}
-                className="w-full sm:w-auto"
-              >
-                <Send aria-hidden="true" />
-                {actionPending ? "Sending..." : "Send"}
-              </Button>
-            </>
+          {canEdit && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={actionPending}
+              onClick={() => setEditing(true)}
+              className="hidden w-full sm:inline-flex sm:w-auto"
+            >
+              <Pencil aria-hidden="true" />
+              Edit
+            </Button>
           )}
-          {invoice.status === "sent" && (
+          {invoice.status === "draft" && (
+            <Button
+              type="button"
+              disabled={actionPending}
+              onClick={() => performAction(`/api/invoices/${invoiceId}/send`)}
+              className="w-full sm:w-auto"
+            >
+              <Send aria-hidden="true" />
+              {actionPending ? "Sending..." : "Send email"}
+            </Button>
+          )}
+          {invoice.status === "sent" && !canEdit && (
             <Button
               type="button"
               variant="outline"
@@ -312,7 +315,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              {invoice.status === "draft" && (
+              {canEdit && (
                 <DropdownMenuItem
                   className="sm:hidden"
                   onSelect={() => setEditing(true)}
@@ -415,7 +418,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
         </Card>
       )}
 
-      {invoice.status !== "draft" && (
+      {invoice.status !== "draft" && !canEdit && (
         <Card className="p-4 space-y-2">
           <p className="text-xs uppercase tracking-wide text-slate-400">
             Public pay link

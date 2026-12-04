@@ -18,6 +18,7 @@ export async function getPublicInvoice(db: Database, token: string, fallbackIssu
     issued_at: invoice.issued_at,
     paid_at: invoice.paid_at,
     payment_processing: invoice.status === "sent" && (attempt?.state === "processing" || attempt?.state === "paid"),
+    payment_available: invoice.stripe_charge_scope !== null,
     line_items: invoice.line_items.map((item) => ({
       id: item.id, description: item.description, quantity: item.quantity,
       unit_price: item.unit_price, line_total: item.line_total, position: item.position,

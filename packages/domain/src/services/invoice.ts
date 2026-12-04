@@ -1,4 +1,4 @@
-import { eq, and, desc, sql, count } from "drizzle-orm";
+import { eq, and, desc, sql, count, isNull } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../db/index.js";
 import {
@@ -66,7 +66,6 @@ export type CreateInvoiceInput = {
 };
 
 export type UpdateInvoiceInput = {
-  status?: "draft" | "paid";
   currency?: InvoiceCurrency;
   client_name?: string;
   client_email?: string;
@@ -135,9 +134,16 @@ function validateInvoiceCurrency(currency: unknown): InvoiceCurrency {
   return result.data;
 }
 
-export async function createDraftInvoice(
+export function createDraftInvoice(
   db: Database,
   input: CreateInvoiceInput,
+): Promise<InvoiceWithLineItems> {
+  return createManualInvoice(db, { ...input, status: "draft" });
+}
+
+export async function createManualInvoice(
+  db: Database,
+  input: CreateInvoiceInput & { status: InvoiceStatus },
 ): Promise<InvoiceWithLineItems> {
   const currency =
     input.currency === undefined
@@ -163,7 +169,10 @@ export async function createDraftInvoice(
           user_id: input.userId,
           invoice_number: invoiceNumber,
           pay_token: payToken,
-          status: "draft",
+          status: input.status,
+          manually_sent: input.status === "sent",
+          issued_at: input.status === "sent" ? now : null,
+          paid_at: input.status === "paid" ? now : null,
           client_name: input.client_name,
           client_email: input.client_email,
           client_address: input.client_address ?? null,
@@ -304,11 +313,30 @@ export async function listInvoices(
   return { items, total, limit, offset };
 }
 
-export async function updateDraftInvoice(
+export function updateDraftInvoice(
   db: Database,
   invoiceId: string,
   userId: string,
   fields: UpdateInvoiceInput,
+): Promise<InvoiceWithLineItems> {
+  return saveManualInvoice(db, invoiceId, userId, fields, true);
+}
+
+export function updateManualInvoice(
+  db: Database,
+  invoiceId: string,
+  userId: string,
+  fields: UpdateInvoiceInput & { status?: InvoiceStatus },
+): Promise<InvoiceWithLineItems> {
+  return saveManualInvoice(db, invoiceId, userId, fields, false);
+}
+
+async function saveManualInvoice(
+  db: Database,
+  invoiceId: string,
+  userId: string,
+  fields: UpdateInvoiceInput & { status?: InvoiceStatus },
+  draftOnly: boolean,
 ): Promise<InvoiceWithLineItems> {
   const currency =
     fields.currency === undefined
@@ -316,7 +344,7 @@ export async function updateDraftInvoice(
       : validateInvoiceCurrency(fields.currency);
   const existing = await getInvoice(db, invoiceId, userId);
   if (!existing) throw new NotFoundError("Invoice", invoiceId);
-  if (existing.status !== "draft") {
+  if (draftOnly && existing.status !== "draft") {
     throw new ConflictError("Only draft invoices can be edited");
   }
 
@@ -325,9 +353,13 @@ export async function updateDraftInvoice(
   const taxAmount = fields.tax_amount ?? existing.tax_amount;
 
   const updates: Record<string, unknown> = { updated_at: now };
-  if (fields.status === "paid") {
-    updates.status = "paid";
-    updates.paid_at = now;
+  if (fields.status !== undefined && fields.status !== existing.status) {
+    updates.status = fields.status;
+    updates.manually_sent = fields.status === "sent";
+    updates.issued_at = fields.status === "draft"
+      ? null
+      : existing.issued_at ?? (fields.status === "sent" ? now : null);
+    updates.paid_at = fields.status === "paid" ? now : null;
   }
   if (fields.client_name !== undefined) updates.client_name = fields.client_name;
   if (fields.client_email !== undefined) updates.client_email = fields.client_email;
@@ -350,14 +382,26 @@ export async function updateDraftInvoice(
   const editable = and(
     eq(invoices.id, invoiceId),
     eq(invoices.user_id, userId),
-    eq(invoices.status, "draft"),
+    eq(invoices.status, existing.status),
+    eq(invoices.updated_at, existing.updated_at),
+    isNull(invoices.stripe_charge_scope),
+    isNull(invoices.stripe_connection_id),
+    isNull(invoices.stripe_account_id),
+    isNull(invoices.stripe_livemode),
+    isNull(invoices.stripe_session_id),
+    isNull(invoices.stripe_payment_intent_id),
+    eq(invoices.stripe_void_pending, false),
+    eq(invoices.stripe_checkout_attempt, 0),
+    sql`NOT EXISTS (SELECT 1 FROM invoice_checkout_attempts a WHERE a.invoice_id = ${invoices.id})`,
+    sql`NOT EXISTS (SELECT 1 FROM stripe_webhook_events e WHERE e.invoice_id = ${invoices.id})`,
+    sql`NOT EXISTS (SELECT 1 FROM invoice_legacy_session_evidence e WHERE e.invoice_id = ${invoices.id})`,
   )!;
   const update = db.update(invoices).set(updates).where(editable)
     .returning({ id: invoices.id });
   let updatedIds: { id: string }[] | undefined;
 
   if (newLineItems) {
-    // Replace the items while the draft guard still matches.
+    // Replace the items before updating the status or timestamp used by the guard.
     const results = await db.batch([
       db.delete(invoiceLineItems).where(and(
         eq(invoiceLineItems.invoice_id, invoiceId),
@@ -377,7 +421,7 @@ export async function updateDraftInvoice(
     [updatedIds] = await db.batch([update]);
   }
   if (updatedIds?.length !== 1) {
-    throw new ConflictError("Only draft invoices can be edited");
+    throw new ConflictError("This invoice changed or has Stripe payment activity. Refresh and try again.");
   }
 
   const updated = await getInvoice(db, invoiceId, userId);
@@ -425,7 +469,7 @@ export async function markInvoiceSent(
 ): Promise<InvoiceWithLineItems> {
   const existing = await getInvoice(db, invoiceId, userId);
   if (!existing) throw new NotFoundError("Invoice", invoiceId);
-  if (existing.status === "sent") return existing; // idempotent
+  if (existing.status === "sent" && existing.stripe_charge_scope !== null) return existing;
   if (existing.status !== "draft") {
     throw new InvalidStateTransitionError(existing.status, "sent");
   }
@@ -469,7 +513,7 @@ export async function markInvoiceSent(
   const updated = await getInvoice(db, invoiceId, userId);
   if (!updated) throw new NotFoundError("Invoice", invoiceId);
   if (result.meta.changes !== 1) {
-    if (updated.status === "sent") return updated;
+    if (updated.status === "sent" && updated.stripe_charge_scope !== null) return updated;
     if (updated.status !== "draft") {
       throw new InvalidStateTransitionError(updated.status, "sent");
     }
