@@ -117,6 +117,7 @@ CREATE TABLE invoices (
   stripe_checkout_attempt INTEGER NOT NULL DEFAULT 0,
   stripe_void_pending INTEGER NOT NULL DEFAULT 0,
   manually_sent INTEGER NOT NULL DEFAULT 0,
+  deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

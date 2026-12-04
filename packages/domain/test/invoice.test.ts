@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   stripe_checkout_attempt INTEGER NOT NULL DEFAULT 0,
   stripe_void_pending INTEGER NOT NULL DEFAULT 0,
   manually_sent INTEGER NOT NULL DEFAULT 0,
+  deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -790,7 +791,7 @@ describe("invoices", () => {
     expect(await invoices.getInvoice(db, invoice.id, user.id)).toEqual(invoice);
   });
 
-  it("blocks deleting a sent invoice (must be voided first)", async () => {
+  it("deletes a sent invoice and disables its pay link", async () => {
     const db = createDb(env.DB);
     const user = await createTestUser(db, "user@test.com");
 
@@ -800,12 +801,13 @@ describe("invoices", () => {
     });
     await sendTestInvoice(db, invoice.id, user.id);
 
-    await expect(
-      invoices.deleteInvoice(db, invoice.id, user.id),
-    ).rejects.toThrow(/draft or void/i);
+    await invoices.deleteInvoice(db, invoice.id, user.id);
+    expect(await invoices.getInvoice(db, invoice.id, user.id)).toBeNull();
+    expect(await invoices.getInvoiceByPayToken(db, invoice.pay_token)).toBeNull();
+    expect(await invoices.listInvoices(db, user.id, { status: "sent" })).toMatchObject({ items: [], total: 0 });
   });
 
-  it("blocks deleting a paid invoice", async () => {
+  it("deletes a paid invoice without removing its payment record", async () => {
     const db = createDb(env.DB);
     const user = await createTestUser(db, "user@test.com");
 
@@ -820,12 +822,20 @@ describe("invoices", () => {
       currency: "usd",
     });
 
-    await expect(
-      invoices.deleteInvoice(db, invoice.id, user.id),
-    ).rejects.toThrow(/draft or void/i);
+    const otherUser = await createTestUser(db, "other@test.com");
+    await expect(invoices.beginInvoiceDeletion(db, invoice.id, otherUser.id)).rejects.toMatchObject({ statusCode: 404 });
+    await expect(invoices.deleteInvoice(db, invoice.id, otherUser.id)).rejects.toMatchObject({ statusCode: 404 });
+    await invoices.deleteInvoice(db, invoice.id, user.id);
+    await invoices.deleteInvoice(db, invoice.id, user.id);
+    expect(await invoices.getInvoice(db, invoice.id, user.id)).toBeNull();
+    expect(await invoices.getInvoiceByPayToken(db, invoice.pay_token)).toBeNull();
+    expect(await invoices.getInvoiceForPaymentEvent(db, invoice.pay_token)).toMatchObject({
+      status: "paid",
+      stripe_session_id: "cs_test_paid",
+    });
   });
 
-  it("deletes a draft invoice and its line items", async () => {
+  it("deletes a draft invoice", async () => {
     const db = createDb(env.DB);
     const user = await createTestUser(db, "user@test.com");
 

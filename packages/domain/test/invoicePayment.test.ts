@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { createDb, type Database } from "../src/db/index.js";
 import { invoiceCheckoutAttempts, invoiceLegacySessionEvidence, invoices as invoiceRows, stripeConnections, stripeWebhookEvents, users } from "../src/db/schema.js";
 import { ConflictError, NotFoundError, ValidationError } from "../src/errors.js";
-import { createDraftInvoice, markInvoiceSent, voidInvoice, deleteInvoice, updateManualInvoice } from "../src/services/invoice.js";
+import { createDraftInvoice, markInvoiceSent, voidInvoice, deleteInvoice, updateManualInvoice, getInvoiceByPayToken, getInvoiceForPaymentEvent } from "../src/services/invoice.js";
 import { deleteUser } from "../src/services/auth.js";
 import * as connections from "../src/services/stripeConnection.js";
 import * as payments from "../src/services/invoicePayment.js";
@@ -123,7 +123,7 @@ describe("invoice checkout ledger migrations", () => {
   it("applies the actual SQL migration chain including the checkout ledger", async () => {
     const migrations = await env.PAYMENT_DB.prepare("SELECT name FROM d1_migrations ORDER BY name").all<{ name: string }>();
     expect(migrations.results.map((migration) => migration.name)).toEqual(env.TEST_MIGRATIONS.map((migration) => migration.name));
-    expect(migrations.results.at(-1)?.name).toBe("0016_manual_invoice_status.sql");
+    expect(migrations.results.at(-1)?.name).toBe("0017_invoice_deletion.sql");
     const columns = await env.PAYMENT_DB.prepare("PRAGMA table_info(invoice_checkout_attempts)").all<{ name: string }>();
     expect(columns.results.map((column) => column.name)).toContain("request_json");
   });
@@ -669,13 +669,24 @@ describe("durable invoice void coordination", () => {
     expect(await payments.getCheckoutAttempt(f.database, scope(attempt))).toMatchObject({ state: "creating" });
   });
 
-  it("returns a friendly conflict on deleting a void invoice with retained payment audit", async () => {
+  it("deletes a void invoice with retained payment audit", async () => {
     const f = await fixture();
     const attempt = await open(f);
     await payments.beginInvoiceVoid(f.database, f.invoice.id, f.userId, now);
     await payments.recordCheckoutSessionExpiration(f.database, { ...scope(attempt), sessionId: attempt.stripe_session_id!, sessionLivemode: false, sessionStatus: "expired", paymentStatus: "unpaid" }, now);
     await payments.finalizeInvoiceVoid(f.database, f.invoice.id, f.userId, now);
-    await expect(deleteInvoice(f.database, f.invoice.id, f.userId)).rejects.toBeInstanceOf(ConflictError);
+    await deleteInvoice(f.database, f.invoice.id, f.userId);
+    expect(await payments.getCheckoutAttempt(f.database, scope(attempt))).toMatchObject({ state: "expired" });
+  });
+  it("reconciles a payment that settles after invoice deletion without allowing new checkout", async () => {
+    const f = await fixture();
+    const attempt = await open(f);
+    await deleteInvoice(f.database, f.invoice.id, f.userId);
+    await expect(payments.reserveCheckoutAttempt(f.database, f.input, now)).rejects.toBeInstanceOf(ConflictError);
+    expect(await payments.processInvoicePaymentEvent(f.database, event(f.invoice, attempt), now))
+      .toMatchObject({ kind: "processed", result: "applied" });
+    expect(await getInvoiceForPaymentEvent(f.database, f.invoice.pay_token)).toMatchObject({ status: "paid" });
+    expect(await getInvoiceByPayToken(f.database, f.invoice.pay_token)).toBeNull();
   });
   it("sets the marker before Stripe expiration and rejects reservation/creation while pending", async () => {
     const f = await fixture();

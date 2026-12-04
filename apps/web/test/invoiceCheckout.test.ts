@@ -407,9 +407,10 @@ describe("connected Checkout orchestration with the real Stripe SDK", () => {
     expect(mocks.recordCheckoutSessionExpiration).toHaveBeenCalledOnce();
     expect(mocks.reserveCheckoutAttempt).not.toHaveBeenCalled();
   });
-  it("retains and expires a session returned after void begins, never returning its payment URL", async () => {
+  it.each(["void starts", "deletion finishes"])("expires a session returned after %s without returning its URL", async (change) => {
     mocks.attachCheckoutSession.mockImplementation(async () => {
-      invoice.stripe_void_pending = true;
+      if (change === "void starts") invoice.stripe_void_pending = true;
+      else mocks.getInvoiceByPayToken.mockResolvedValue(null);
       return { ...attempt, state: "open", stripe_session_id: session.id };
     });
     vi.mocked(fetch).mockImplementation(async (url, init) => {

@@ -13,7 +13,7 @@ import {
   type PayInvoiceInput,
 } from "@quickspense/domain";
 import { payInvoice } from "@/lib/invoiceCheckout";
-import { voidInvoice } from "@/lib/invoiceVoid";
+import { deleteInvoice, voidInvoice } from "@/lib/invoiceVoid";
 import { createStripeClient, createStripeOAuthClient } from "@/lib/stripe";
 import {
   classifyStripeConnectError,
@@ -100,6 +100,26 @@ export const server = {
           throw new ActionError({
             code: "INTERNAL_SERVER_ERROR",
             message: "We couldn't update this invoice. Please try again.",
+          });
+        }
+      },
+    }),
+    delete: defineAction({
+      accept: "json",
+      input: z.object({ id: z.string().uuid() }).strict(),
+      handler: async ({ id }, { locals }) => {
+        if (!locals.user) throw new ActionError({ code: "UNAUTHORIZED", message: "You must be logged in." });
+        try {
+          const env = locals.runtime.env;
+          await deleteInvoice(createDb(env.DB), id, locals.user.id, env);
+        } catch (error) {
+          if (error instanceof DomainError && error.statusCode === 404) {
+            throw new ActionError({ code: "NOT_FOUND", message: "Invoice not found." });
+          }
+          locals.logger.error("Invoice deletion failed");
+          throw new ActionError({
+            code: "SERVICE_UNAVAILABLE",
+            message: "We couldn't finish deleting this invoice. Please try again.",
           });
         }
       },
