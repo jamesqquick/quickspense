@@ -83,16 +83,18 @@ export function buildInvoicePayload(values: InvoiceFormValues) {
 export function InvoiceForm({
   initialValues,
   onSubmit,
+  onSaveAndSend,
   onCancel,
 }: {
   initialValues?: InvoiceFormValues;
   onSubmit: (values: InvoiceFormValues) => Promise<void> | void;
+  onSaveAndSend?: (values: InvoiceFormValues) => Promise<void> | void;
   onCancel?: () => void;
 }) {
   const [values, setValues] = useState<InvoiceFormValues>(
     initialValues ?? emptyInvoiceForm(),
   );
-  const [submitting, setSubmitting] = useState(false);
+  const [submitting, setSubmitting] = useState<"save" | "send" | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const update = <K extends keyof InvoiceFormValues>(
@@ -137,21 +139,23 @@ export function InvoiceForm({
     return null;
   };
 
-  const handle = async () => {
+  const handle = async (intent: "save" | "send") => {
     if (submitting) return;
+    const submit = intent === "send" ? onSaveAndSend : onSubmit;
+    if (!submit || (intent === "send" && values.status !== "draft")) return;
     setValidationError(null);
     const v = validate();
     if (v) {
       setValidationError(v);
       return;
     }
-    setSubmitting(true);
+    setSubmitting(intent);
     try {
-      await onSubmit(values);
+      await submit(values);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Something went wrong");
     } finally {
-      setSubmitting(false);
+      setSubmitting(null);
     }
   };
 
@@ -159,7 +163,7 @@ export function InvoiceForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        handle();
+        handle("save");
       }}
       className="space-y-6"
     >
@@ -168,7 +172,7 @@ export function InvoiceForm({
         <Select
           value={values.status}
           onValueChange={(status) => update("status", status as InvoiceStatus)}
-          disabled={submitting}
+          disabled={submitting !== null}
         >
           <SelectTrigger id="invoice-status">
             <SelectValue />
@@ -294,13 +298,23 @@ export function InvoiceForm({
 
       <div className="flex flex-wrap gap-2 justify-end">
         {onCancel && (
-          <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting}>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting !== null}>
             Cancel
           </Button>
         )}
-        <Button type="submit" disabled={submitting}>
-          {submitting ? "Saving..." : "Save"}
+        <Button type="submit" disabled={submitting !== null}>
+          {submitting === "save" ? "Saving..." : "Save"}
         </Button>
+        {onSaveAndSend && values.status === "draft" && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={submitting !== null}
+            onClick={() => handle("send")}
+          >
+            {submitting === "send" ? "Saving & sending..." : "Save & send"}
+          </Button>
+        )}
       </div>
     </form>
   );
