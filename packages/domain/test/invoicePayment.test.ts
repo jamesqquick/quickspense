@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { createDb, type Database } from "../src/db/index.js";
 import { invoiceCheckoutAttempts, invoiceLegacySessionEvidence, invoices as invoiceRows, stripeConnections, stripeWebhookEvents, users } from "../src/db/schema.js";
 import { ConflictError, NotFoundError, ValidationError } from "../src/errors.js";
-import { createDraftInvoice, markInvoiceSent, voidInvoice, deleteInvoice } from "../src/services/invoice.js";
+import { createDraftInvoice, markInvoiceSent, voidInvoice, deleteInvoice, updateManualInvoice } from "../src/services/invoice.js";
 import { deleteUser } from "../src/services/auth.js";
 import * as connections from "../src/services/stripeConnection.js";
 import * as payments from "../src/services/invoicePayment.js";
@@ -123,7 +123,7 @@ describe("invoice checkout ledger migrations", () => {
   it("applies the actual SQL migration chain including the checkout ledger", async () => {
     const migrations = await env.PAYMENT_DB.prepare("SELECT name FROM d1_migrations ORDER BY name").all<{ name: string }>();
     expect(migrations.results.map((migration) => migration.name)).toEqual(env.TEST_MIGRATIONS.map((migration) => migration.name));
-    expect(migrations.results.at(-1)?.name).toBe("0015_stripe_environment_readiness.sql");
+    expect(migrations.results.at(-1)?.name).toBe("0016_manual_invoice_status.sql");
     const columns = await env.PAYMENT_DB.prepare("PRAGMA table_info(invoice_checkout_attempts)").all<{ name: string }>();
     expect(columns.results.map((column) => column.name)).toContain("request_json");
   });
@@ -132,6 +132,41 @@ describe("invoice checkout ledger migrations", () => {
     const [invoice] = await db().select().from(invoiceRows).where(eq(invoiceRows.id, "ledger-upgrade-invoice"));
     expect(invoice).toMatchObject({ stripe_session_id: "cs_platform_existing", stripe_checkout_attempt: 7, stripe_charge_scope: "platform", stripe_livemode: null, stripe_void_pending: false });
     expect(await db().select().from(invoiceCheckoutAttempts).where(eq(invoiceCheckoutAttempts.invoice_id, invoice.id))).toEqual([]);
+  });
+
+  it("records a manual send through the migrated trigger without enabling Checkout", async () => {
+    const f = await fixture();
+    const draft = await createDraftInvoice(f.database, {
+      userId: f.userId,
+      client_name: "Client",
+      client_email: "client@example.com",
+      due_date: "2026-11-01",
+      line_items: [{ description: "Consulting", quantity: 1, unit_price: 1500 }],
+    });
+    const manual = await updateManualInvoice(f.database, draft.id, f.userId, { status: "sent" });
+    expect(manual).toMatchObject({ status: "sent", stripe_charge_scope: null });
+    await expect(payments.reserveCheckoutAttempt(f.database, { ...f.input, payToken: manual.pay_token }, now))
+      .rejects.toBeInstanceOf(ConflictError);
+    await expect(payments.beginInvoiceVoid(f.database, manual.id, f.userId))
+      .rejects.toThrow(/edit this invoice and choose void/i);
+    expect(await updateManualInvoice(f.database, manual.id, f.userId, { status: "void" }))
+      .toMatchObject({ status: "void", stripe_void_pending: false });
+  });
+
+  it("rejects manual overrides before and after Stripe confirms payment", async () => {
+    const f = await fixture();
+    const attempt = await open(f);
+    for (const status of ["draft", "paid", "void"] as const) {
+      await expect(updateManualInvoice(f.database, f.invoice.id, f.userId, { status }))
+        .rejects.toBeInstanceOf(ConflictError);
+    }
+    expect(await payments.getCheckoutAttempt(f.database, scope(attempt))).toMatchObject({ state: "open" });
+
+    await payments.processInvoicePaymentEvent(f.database, event(f.invoice, attempt), now);
+    await expect(updateManualInvoice(f.database, f.invoice.id, f.userId, { status: "void" }))
+      .rejects.toBeInstanceOf(ConflictError);
+    const [stored] = await f.database.select().from(invoiceRows).where(eq(invoiceRows.id, f.invoice.id));
+    expect(stored).toMatchObject({ status: "paid", paid_at: now.toISOString() });
   });
 
   it("enforces request/snapshot/time immutability and restricts deletion of financial audit parents", async () => {

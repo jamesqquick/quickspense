@@ -470,6 +470,7 @@ export const invoices = sqliteTable(
     stripe_charge_scope: text("stripe_charge_scope"),
     stripe_checkout_attempt: integer("stripe_checkout_attempt").notNull().default(0),
     stripe_void_pending: integer("stripe_void_pending", { mode: "boolean" }).notNull().default(false),
+    manually_sent: integer("manually_sent", { mode: "boolean" }).notNull().default(false),
     created_at: text("created_at").notNull().default(sql`(datetime('now'))`),
     updated_at: text("updated_at").notNull().default(sql`(datetime('now'))`),
   },

@@ -232,6 +232,7 @@ export type PublicInvoice = Pick<Invoice,
   | "notes" | "due_date" | "issued_at" | "paid_at"
 > & {
   payment_processing: boolean;
+  payment_available: boolean;
   issuer_name: string;
   issuer_email: string | null;
   issuer_phone: string | null;

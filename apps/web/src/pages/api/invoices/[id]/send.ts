@@ -3,6 +3,7 @@ import {
   invoices,
   businessProfiles,
   createDb,
+  ConflictError,
   DomainError,
   NotFoundError,
 } from "@quickspense/domain";
@@ -21,10 +22,13 @@ export const POST: APIRoute = async ({ params, locals }) => {
     const env = locals.runtime.env;
     const db = createDb(env.DB);
     const invoiceId = params.id!;
-    const expectedLivemode = getGuardedStripeLivemode(env);
-    const appUrl = getInvoicePaymentBaseUrl(env.APP_URL);
     const existing = await invoices.getInvoice(db, invoiceId, user.id);
     if (!existing) throw new NotFoundError("Invoice");
+    if (existing.status === "sent" && existing.stripe_charge_scope === null) {
+      throw new ConflictError("This invoice was marked as sent manually.");
+    }
+    const expectedLivemode = getGuardedStripeLivemode(env);
+    const appUrl = getInvoicePaymentBaseUrl(env.APP_URL);
     const refreshed = await refreshInvoiceStripeConnection(
       db, createStripeClient(env), user.id, expectedLivemode, existing.stripe_connection_id ?? undefined,
     );

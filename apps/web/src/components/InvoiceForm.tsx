@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import type { InvoiceCurrency } from "@quickspense/domain";
+import type { InvoiceCurrency, InvoiceStatus } from "@quickspense/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +21,7 @@ import {
 } from "./InvoiceLineItemsEditor";
 
 export type InvoiceFormValues = {
+  status: InvoiceStatus;
   currency: InvoiceCurrency;
   client_name: string;
   client_email: string;
@@ -43,6 +44,7 @@ function defaultDueDate(daysFromNow = 30): string {
 
 export function emptyInvoiceForm(): InvoiceFormValues {
   return {
+    status: "draft",
     currency: "USD",
     client_name: "",
     client_email: "",
@@ -62,6 +64,7 @@ function majorUnitsToMinorUnits(value: string): number {
 
 export function buildInvoicePayload(values: InvoiceFormValues) {
   return {
+    status: values.status,
     currency: values.currency,
     client_name: values.client_name.trim(),
     client_email: values.client_email.trim(),
@@ -80,26 +83,18 @@ export function buildInvoicePayload(values: InvoiceFormValues) {
 export function InvoiceForm({
   initialValues,
   onSubmit,
+  onSaveAndSend,
   onCancel,
-  submitLabel = "Save draft",
-  secondaryAction,
 }: {
   initialValues?: InvoiceFormValues;
   onSubmit: (values: InvoiceFormValues) => Promise<void> | void;
+  onSaveAndSend?: (values: InvoiceFormValues) => Promise<void> | void;
   onCancel?: () => void;
-  submitLabel?: string;
-  /** Optional secondary action like "Save & send". */
-  secondaryAction?: {
-    label: string;
-    onClick: (values: InvoiceFormValues) => Promise<void> | void;
-  };
 }) {
   const [values, setValues] = useState<InvoiceFormValues>(
     initialValues ?? emptyInvoiceForm(),
   );
-  const [submitting, setSubmitting] = useState<"primary" | "secondary" | null>(
-    null,
-  );
+  const [submitting, setSubmitting] = useState<"save" | "send" | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const update = <K extends keyof InvoiceFormValues>(
@@ -144,19 +139,19 @@ export function InvoiceForm({
     return null;
   };
 
-  const handle = async (
-    handler: (values: InvoiceFormValues) => Promise<void> | void,
-    kind: "primary" | "secondary",
-  ) => {
+  const handle = async (intent: "save" | "send") => {
+    if (submitting) return;
+    const submit = intent === "send" ? onSaveAndSend : onSubmit;
+    if (!submit || (intent === "send" && values.status !== "draft")) return;
     setValidationError(null);
     const v = validate();
     if (v) {
       setValidationError(v);
       return;
     }
-    setSubmitting(kind);
+    setSubmitting(intent);
     try {
-      await handler(values);
+      await submit(values);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Something went wrong");
     } finally {
@@ -168,10 +163,28 @@ export function InvoiceForm({
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        handle(onSubmit, "primary");
+        handle("save");
       }}
       className="space-y-6"
     >
+      <Card className="p-6 space-y-2">
+        <Label htmlFor="invoice-status">Status</Label>
+        <Select
+          value={values.status}
+          onValueChange={(status) => update("status", status as InvoiceStatus)}
+          disabled={submitting !== null}
+        >
+          <SelectTrigger id="invoice-status">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="draft">Draft</SelectItem>
+            <SelectItem value="sent">Sent</SelectItem>
+            <SelectItem value="paid">Paid</SelectItem>
+            <SelectItem value="void">Void</SelectItem>
+          </SelectContent>
+        </Select>
+      </Card>
       <Card className="p-6 space-y-4">
         <h2 className="text-sm font-semibold text-slate-300">Client</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -285,23 +298,21 @@ export function InvoiceForm({
 
       <div className="flex flex-wrap gap-2 justify-end">
         {onCancel && (
-          <Button type="button" variant="ghost" onClick={onCancel}>
+          <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting !== null}>
             Cancel
           </Button>
         )}
         <Button type="submit" disabled={submitting !== null}>
-          {submitting === "primary" ? "Saving..." : submitLabel}
+          {submitting === "save" ? "Saving..." : "Save"}
         </Button>
-        {secondaryAction && (
+        {onSaveAndSend && values.status === "draft" && (
           <Button
             type="button"
             variant="outline"
             disabled={submitting !== null}
-            onClick={() => handle(secondaryAction.onClick, "secondary")}
+            onClick={() => handle("send")}
           >
-            {submitting === "secondary"
-              ? "Working..."
-              : secondaryAction.label}
+            {submitting === "send" ? "Saving & sending..." : "Save & send"}
           </Button>
         )}
       </div>

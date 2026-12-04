@@ -114,6 +114,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   stripe_charge_scope TEXT CHECK (stripe_charge_scope IN ('platform', 'connected')),
   stripe_checkout_attempt INTEGER NOT NULL DEFAULT 0,
   stripe_void_pending INTEGER NOT NULL DEFAULT 0,
+  manually_sent INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -132,6 +133,7 @@ CREATE TRIGGER invoices_require_connected_snapshot_on_send
 BEFORE UPDATE OF status ON invoices
 WHEN OLD.status = 'draft'
   AND NEW.status = 'sent'
+  AND NEW.manually_sent = 0
   AND NOT (
     NEW.stripe_connection_id IS NOT NULL
     AND NEW.stripe_account_id IS NOT NULL
@@ -716,6 +718,10 @@ describe("invoices", () => {
       tax_amount: 0,
       line_items: [{ description: "Replacement", quantity: 1, unit_price: 99 }],
     },
+    {
+      status: "paid" as const,
+      line_items: [{ description: "Paid replacement", quantity: 1, unit_price: 99 }],
+    },
   ])("rejects an edit when sending commits after the draft read", async (fields) => {
     const db = createDb(env.DB);
     const user = await createTestUser(db, "edit-send-race@test.com");
@@ -729,7 +735,7 @@ describe("invoices", () => {
     });
 
     try {
-      await expect(invoices.updateDraftInvoice(db, invoice.id, user.id, fields))
+      await expect(invoices.updateManualInvoice(db, invoice.id, user.id, fields))
         .rejects.toBeInstanceOf(ConflictError);
       expect(interleave).toHaveBeenCalledOnce();
       expect(await invoices.getInvoice(db, invoice.id, user.id)).toEqual(sent);
@@ -775,7 +781,8 @@ describe("invoices", () => {
       BEGIN SELECT RAISE(ABORT, 'replacement rejected'); END
     `).run();
 
-    await expect(invoices.updateDraftInvoice(db, invoice.id, user.id, {
+    await expect(invoices.updateManualInvoice(db, invoice.id, user.id, {
+      status: "paid",
       currency: "EUR",
       tax_amount: 0,
       line_items: [{ description: "Rejected replacement", quantity: 1, unit_price: 99 }],
@@ -1024,6 +1031,93 @@ describe("invoices", () => {
     expect(updated.subtotal).toBe(5000);
     expect(updated.tax_amount).toBe(0);
     expect(updated.total).toBe(5000);
+  });
+
+  it("marks an unsent invoice as paid and saves the edited terms in the same update", async () => {
+    const db = createDb(env.DB);
+    const user = await createTestUser(db, "manual-payment@test.com");
+    const invoice = await invoices.createDraftInvoice(db, { userId: user.id, ...baseInvoice });
+    const fields = {
+      status: "paid" as const,
+      notes: "Paid by bank transfer",
+      tax_amount: 200,
+      line_items: [{ description: "Updated service", quantity: 2, unit_price: 1500 }],
+    };
+
+    const updated = await invoices.updateManualInvoice(db, invoice.id, user.id, fields);
+    expect(updated).toMatchObject({
+      status: "paid",
+      paid_at: updated.updated_at,
+      issued_at: null,
+      stripe_connection_id: null,
+      stripe_session_id: null,
+      stripe_payment_intent_id: null,
+      notes: fields.notes,
+      subtotal: 3000,
+      tax_amount: 200,
+      total: 3200,
+      line_items: [{ ...fields.line_items[0], line_total: 3000 }],
+    });
+    await expect(invoices.listInvoices(db, user.id, { status: "paid" }))
+      .resolves.toMatchObject({ total: 1, items: [{ id: invoice.id }] });
+    await expect(invoices.markInvoiceSent(db, invoice.id, user.id, false))
+      .rejects.toBeInstanceOf(InvalidStateTransitionError);
+    await expect(invoices.updateDraftInvoice(db, invoice.id, user.id, fields))
+      .rejects.toBeInstanceOf(ConflictError);
+    expect(await invoices.getInvoice(db, invoice.id, user.id)).toEqual(updated);
+  });
+
+  it.each(["draft", "sent", "paid", "void"] as const)(
+    "creates a manual invoice as %s without a Stripe connection",
+    async (status) => {
+      const db = createDb(env.DB);
+      const user = await createTestUser(db, "manual-create@test.com");
+      const invoice = await invoices.createManualInvoice(db, {
+        ...baseInvoice, userId: user.id, status,
+      });
+      expect(invoice).toMatchObject({
+        status,
+        issued_at: status === "sent" ? invoice.created_at : null,
+        paid_at: status === "paid" ? invoice.created_at : null,
+        stripe_charge_scope: null,
+        stripe_session_id: null,
+      });
+      expect(invoice.line_items).toHaveLength(baseInvoice.line_items.length);
+    },
+  );
+
+  it("edits a manual invoice through Sent, Paid, Void and back to Draft", async () => {
+    const db = createDb(env.DB);
+    const user = await createTestUser(db, "manual-status@test.com");
+    const invoice = await invoices.createDraftInvoice(db, { ...baseInvoice, userId: user.id });
+    const save = (status: "draft" | "sent" | "paid" | "void") =>
+      invoices.updateManualInvoice(db, invoice.id, user.id, { status });
+
+    const sent = await save("sent");
+    expect(sent).toMatchObject({ status: "sent", issued_at: sent.updated_at, paid_at: null });
+    await expect(invoices.markInvoiceSent(db, invoice.id, user.id, false))
+      .rejects.toBeInstanceOf(InvalidStateTransitionError);
+    const paid = await save("paid");
+    expect(paid).toMatchObject({ status: "paid", issued_at: sent.issued_at, paid_at: paid.updated_at });
+    expect(await save("paid")).toMatchObject({ paid_at: paid.paid_at });
+    expect(await save("void")).toMatchObject({ status: "void", issued_at: sent.issued_at, paid_at: null });
+    expect(await save("draft")).toMatchObject({ status: "draft", issued_at: null, paid_at: null });
+    expect((await sendTestInvoice(db, invoice.id, user.id)).stripe_charge_scope).toBe("connected");
+  });
+
+  it("rejects stale edits that would undo a newer manual payment", async () => {
+    const db = createDb(env.DB);
+    const user = await createTestUser(db, "manual-stale-edit@test.com");
+    const draft = await invoices.createDraftInvoice(db, { ...baseInvoice, userId: user.id });
+    const paid = await invoices.updateManualInvoice(db, draft.id, user.id, {
+      status: "paid",
+    }, draft.updated_at);
+
+    await expect(invoices.updateManualInvoice(db, draft.id, user.id, {
+      status: "draft",
+      line_items: [{ description: "Stale edit", quantity: 1, unit_price: 99 }],
+    }, draft.updated_at)).rejects.toThrow(/changed since you opened it/i);
+    expect(await invoices.getInvoice(db, draft.id, user.id)).toEqual(paid);
   });
 
   it("allows changing a draft invoice currency to EUR", async () => {

@@ -8,7 +8,7 @@ import { PublicInvoiceView } from "@/components/PublicInvoiceView";
 
 function publicInvoice(payment_processing = false) {
   const invoice = invoiceFixture();
-  return { ...invoice, payment_processing, issuer_name: "Issuer business", issuer_email: null,
+  return { ...invoice, payment_processing, payment_available: true, issuer_name: "Issuer business", issuer_email: null,
     issuer_phone: null, issuer_address: null };
 }
 describe("public invoice payment controls", () => {
@@ -27,6 +27,12 @@ describe("public invoice payment controls", () => {
     const invoice = publicInvoice(); invoice.status = "paid";
     const html = renderToStaticMarkup(createElement(PublicInvoiceView, { token: payToken, initialInvoice: invoice }));
     expect(html).toContain("This invoice has been paid.");
+    expect(html).not.toContain("Pay $16.25");
+  });
+  it("does not show a payment button on an invoice marked sent manually", () => {
+    const invoice = { ...publicInvoice(), payment_available: false };
+    const html = renderToStaticMarkup(createElement(PublicInvoiceView, { token: payToken, initialInvoice: invoice }));
+    expect(html).toContain("$16.25");
     expect(html).not.toContain("Pay $16.25");
   });
   it("renders EUR line items, tax, and payment totals without converting cents", () => {

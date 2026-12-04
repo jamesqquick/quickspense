@@ -116,6 +116,7 @@ CREATE TABLE invoices (
   stripe_charge_scope TEXT CHECK (stripe_charge_scope IN ('platform', 'connected')),
   stripe_checkout_attempt INTEGER NOT NULL DEFAULT 0,
   stripe_void_pending INTEGER NOT NULL DEFAULT 0,
+  manually_sent INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

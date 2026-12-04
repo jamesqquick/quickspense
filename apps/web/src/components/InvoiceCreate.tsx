@@ -1,47 +1,37 @@
+import { actions } from "astro:actions";
 import { InvoiceForm, buildInvoicePayload, type InvoiceFormValues } from "./InvoiceForm";
-import { navigateWithFlashToast } from "@/lib/flashToast";
 import { getApiErrorMessage } from "@/lib/apiError";
-import type { InvoiceWithLineItems } from "@quickspense/domain";
+import { navigateWithFlashToast } from "@/lib/flashToast";
 
 async function createInvoice(values: InvoiceFormValues) {
-  const res = await fetch("/api/invoices", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(buildInvoicePayload(values)),
-  });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(getApiErrorMessage(data, "Failed to create invoice"));
-  }
-  return (await res.json()) as InvoiceWithLineItems;
-}
-
-async function sendInvoice(id: string) {
-  const res = await fetch(`/api/invoices/${id}/send`, { method: "POST" });
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(getApiErrorMessage(data, "Failed to send invoice"));
-  }
+  const fallback = "We couldn't create this invoice. Please try again.";
+  const result = await actions.invoice.createManual(buildInvoicePayload(values))
+    .catch(() => null);
+  if (!result?.data) throw new Error(result?.error?.message || fallback);
+  return `/invoices/${result.data.id}`;
 }
 
 export function InvoiceCreate() {
   return (
     <InvoiceForm
-      submitLabel="Save draft"
       onCancel={() => {
         window.location.href = "/invoices";
       }}
       onSubmit={async (values) => {
-        const created = await createInvoice(values);
-        navigateWithFlashToast(`/invoices/${created.id}`, "success", "Draft saved");
+        const path = await createInvoice(values);
+        navigateWithFlashToast(path, "success", "Invoice saved");
       }}
-      secondaryAction={{
-        label: "Save & send",
-        onClick: async (values) => {
-          const created = await createInvoice(values);
-          await sendInvoice(created.id);
-          navigateWithFlashToast(`/invoices/${created.id}`, "success", "Invoice sent");
-        },
+      onSaveAndSend={async (values) => {
+        const path = await createInvoice(values);
+        const fallback = "Invoice saved, but we couldn't confirm that the email was sent.";
+        const response = await fetch(`/api${path}/send`, { method: "POST" }).catch(() => null);
+        if (response?.ok) {
+          navigateWithFlashToast(path, "success", "Invoice sent");
+          return;
+        }
+        const data = await response?.json().catch(() => null);
+        const message = getApiErrorMessage(data, fallback);
+        navigateWithFlashToast(path, "error", message === fallback ? fallback : `Invoice saved. ${message}`);
       }}
     />
   );

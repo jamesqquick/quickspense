@@ -36,6 +36,7 @@ export function invoiceToFormValues(
   invoice: InvoiceWithLineItems,
 ): InvoiceFormValues {
   return {
+    status: invoice.status,
     currency: invoice.currency,
     client_name: invoice.client_name,
     client_email: invoice.client_email,
@@ -60,6 +61,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState(false);
   const [actionPending, setActionPending] = useState(false);
+  const [sendUnconfirmed, setSendUnconfirmed] = useState(false);
   const [devEmailSkipped, setDevEmailSkipped] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
 
@@ -91,33 +93,46 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
   }, [invoiceId]);
 
   const update = async (values: InvoiceFormValues) => {
-    const res = await fetch(`/api/invoices/${invoiceId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(buildInvoicePayload(values)),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(getApiErrorMessage(data, "Failed to update invoice"));
-    }
-    const updated = (await res.json()) as InvoiceWithLineItems;
-    setInvoice(updated);
+    const fallback = "We couldn't update this invoice. Please try again.";
+    if (!invoice) throw new Error(fallback);
+    const result = await actions.invoice.updateManual({
+      id: invoiceId,
+      fields: buildInvoicePayload(values),
+      expectedUpdatedAt: invoice.updated_at,
+    }).catch(() => null);
+    if (!result?.data) throw new Error(result?.error?.message || fallback);
+    setInvoice(result.data);
     setEditing(false);
-    toast.success("Invoice updated");
+    toast.success("Invoice saved");
   };
 
   const performAction = async (
     path: string,
     method: "POST" | "DELETE" = "POST",
   ) => {
+    const sending = path.endsWith("/send");
     setActionPending(true);
     try {
       const res = await fetch(path, { method });
       if (!res.ok && res.status !== 204) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(getApiErrorMessage(data, "Action failed"));
+        const data = (await res.json().catch(() => null)) as
+          | { error?: string; invoice?: InvoiceWithLineItems }
+          | null;
+        if (sending) {
+          setDevEmailSkipped(null);
+          const updated = data?.invoice ?? await fetch(`/api/invoices/${invoiceId}`)
+            .then((response) => response.ok ? response.json<InvoiceWithLineItems>() : null)
+            .catch(() => null);
+          if (updated?.id === invoiceId) {
+            setInvoice(updated);
+          } else {
+            setSendUnconfirmed(true);
+          }
+        }
+        toast.error(getApiErrorMessage(data, "Action failed"));
+        return;
       }
-      if (path.endsWith("/send")) {
+      if (sending) {
         const data = (await res.json().catch(() => null)) as
           | (InvoiceWithLineItems & { dev_email_skipped?: boolean; dev_pay_url?: string })
           | null;
@@ -128,8 +143,10 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
             setDevEmailSkipped(null);
           }
           setInvoice(data);
-        } else load();
-        if (path.endsWith("/send")) toast.success("Invoice sent");
+        } else {
+          setSendUnconfirmed(true);
+        }
+        toast.success("Invoice sent");
       } else if (method === "DELETE") {
         navigateWithFlashToast("/invoices", "success", "Invoice deleted");
         return;
@@ -137,6 +154,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
         load();
       }
     } catch (e) {
+      if (sending) setSendUnconfirmed(true);
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
       setActionPending(false);
@@ -223,11 +241,31 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
     return <p className="text-slate-400">Invoice not found.</p>;
   }
 
+  if (sendUnconfirmed) {
+    return (
+      <Card className="p-6 space-y-3">
+        <p role="status">Refresh the invoice to check its status before trying to send again.</p>
+        <Button type="button" onClick={() => window.location.reload()}>
+          Refresh invoice
+        </Button>
+      </Card>
+    );
+  }
+
   const payUrl = `${window.location.origin}/pay/${invoice.pay_token}`;
   const canDelete = invoice.status === "draft" || invoice.status === "void";
-  const canVoid = invoice.status === "sent";
+  const canEdit =
+    invoice.stripe_charge_scope === null &&
+    invoice.stripe_connection_id === null &&
+    invoice.stripe_account_id === null &&
+    invoice.stripe_livemode === null &&
+    invoice.stripe_session_id === null &&
+    invoice.stripe_payment_intent_id === null &&
+    !invoice.stripe_void_pending &&
+    invoice.stripe_checkout_attempt === 0;
+  const canVoid = invoice.status === "sent" && !canEdit;
 
-  if (editing && invoice.status === "draft") {
+  if (editing && canEdit) {
     return (
       <div className="space-y-4">
         <h1 className="text-2xl font-bold text-white">
@@ -236,15 +274,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
         <InvoiceForm
           initialValues={invoiceToFormValues(invoice)}
           onCancel={() => setEditing(false)}
-          submitLabel="Save changes"
           onSubmit={update}
-          secondaryAction={{
-            label: "Save & send",
-            onClick: async (values) => {
-              await update(values);
-              await performAction(`/api/invoices/${invoiceId}/send`);
-            },
-          }}
         />
       </div>
     );
@@ -269,29 +299,30 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
           role="group"
           aria-label="Invoice actions"
         >
-          {invoice.status === "draft" && (
-            <>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditing(true)}
-                className="hidden w-full sm:inline-flex sm:w-auto"
-              >
-                <Pencil aria-hidden="true" />
-                Edit
-              </Button>
-              <Button
-                type="button"
-                disabled={actionPending}
-                onClick={() => performAction(`/api/invoices/${invoiceId}/send`)}
-                className="w-full sm:w-auto"
-              >
-                <Send aria-hidden="true" />
-                {actionPending ? "Sending..." : "Send"}
-              </Button>
-            </>
+          {canEdit && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={actionPending}
+              onClick={() => setEditing(true)}
+              className="hidden w-full sm:inline-flex sm:w-auto"
+            >
+              <Pencil aria-hidden="true" />
+              Edit
+            </Button>
           )}
-          {invoice.status === "sent" && (
+          {invoice.status === "draft" && (
+            <Button
+              type="button"
+              disabled={actionPending}
+              onClick={() => performAction(`/api/invoices/${invoiceId}/send`)}
+              className="w-full sm:w-auto"
+            >
+              <Send aria-hidden="true" />
+              {actionPending ? "Sending..." : "Send email"}
+            </Button>
+          )}
+          {invoice.status === "sent" && !canEdit && (
             <Button
               type="button"
               variant="outline"
@@ -316,7 +347,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              {invoice.status === "draft" && (
+              {canEdit && (
                 <DropdownMenuItem
                   className="sm:hidden"
                   onSelect={() => setEditing(true)}
@@ -419,7 +450,7 @@ export function InvoiceDetail({ invoiceId }: { invoiceId: string }) {
         </Card>
       )}
 
-      {invoice.status !== "draft" && (
+      {invoice.status !== "draft" && !canEdit && (
         <Card className="p-4 space-y-2">
           <p className="text-xs uppercase tracking-wide text-slate-400">
             Public pay link
