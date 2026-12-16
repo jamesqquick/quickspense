@@ -122,8 +122,9 @@ describe("invoice checkout ledger migrations", () => {
 
   it("applies the actual SQL migration chain including the checkout ledger", async () => {
     const migrations = await env.PAYMENT_DB.prepare("SELECT name FROM d1_migrations ORDER BY name").all<{ name: string }>();
-    expect(migrations.results.map((migration) => migration.name)).toEqual(env.TEST_MIGRATIONS.map((migration) => migration.name));
-    expect(migrations.results.at(-1)?.name).toBe("0017_invoice_deletion.sql");
+    const migrationNames = migrations.results.map((migration) => migration.name);
+    expect(migrationNames).toEqual(env.TEST_MIGRATIONS.map((migration) => migration.name));
+    expect(migrationNames).toContain("0017_invoice_deletion.sql");
     const columns = await env.PAYMENT_DB.prepare("PRAGMA table_info(invoice_checkout_attempts)").all<{ name: string }>();
     expect(columns.results.map((column) => column.name)).toContain("request_json");
   });

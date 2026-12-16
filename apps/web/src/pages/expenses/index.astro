@@ -2,9 +2,10 @@
 import Layout from "../../layouts/Layout.astro";
 import PageHeader from "../../components/PageHeader.astro";
 import { ExpenseList } from "../../components/ExpenseList";
-import type { ExpenseStatus } from "@quickspense/domain";
+import { createDb, expenses, type ExpenseStatus } from "@quickspense/domain";
 
-if (!Astro.locals.user) {
+const user = Astro.locals.user;
+if (!user) {
   return Astro.redirect("/login");
 }
 
@@ -23,6 +24,9 @@ const initialStatus: "" | ExpenseStatus =
     : (validStatuses as string[]).includes(statusParam ?? "")
       ? (statusParam as ExpenseStatus)
       : "active";
+
+const db = createDb(Astro.locals.runtime.env.DB);
+const initialStatusCounts = await expenses.countExpensesByStatus(db, user.id);
 ---
 
 <Layout>
@@ -40,5 +44,5 @@ const initialStatus: "" | ExpenseStatus =
       Upload Receipts
     </a>
   </PageHeader>
-  <ExpenseList initialStatus={initialStatus} client:load />
+  <ExpenseList initialStatus={initialStatus} initialStatusCounts={initialStatusCounts} client:load />
 </Layout>
