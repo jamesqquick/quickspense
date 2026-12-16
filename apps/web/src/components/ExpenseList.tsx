@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import type { Expense, ExpenseStatus, Category, PaginatedResult } from "@quickspense/domain";
+import type { Expense, ExpenseListItem, ExpenseStatus, Category, PaginatedResult } from "@quickspense/domain";
 import { ExpenseDeleteConfirm } from "./ExpenseDeleteConfirm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,11 +49,13 @@ type Props = {
 };
 
 export function ExpenseList({ initialStatus = "active", initialStatusCounts }: Props) {
-  const [items, setItems] = useState<Expense[]>([]);
+  const [items, setItems] = useState<ExpenseListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
 
   const [status, setStatus] = useState<"" | ExpenseStatus>(initialStatus);
   const [statusCounts, setStatusCounts] = useState(initialStatusCounts);
@@ -73,34 +75,47 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
     setSearch(value);
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
+      setOffset(0);
       setDebouncedSearch(value);
     }, 300);
   }, []);
 
-  const fetchExpenses = async (requestedOffset = offset) => {
+  useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
+    setLoadFailed(false);
     const params = new URLSearchParams();
     if (status) params.set("status", status);
+    if (!status || status === "needs_review") params.set("includeDraftPreview", "true");
     if (startDate) params.set("startDate", startDate);
     if (endDate) params.set("endDate", endDate);
     if (categoryId) params.set("categoryId", categoryId);
     if (debouncedSearch) params.set("search", debouncedSearch);
     params.set("limit", String(PAGE_SIZE));
-    params.set("offset", String(requestedOffset));
+    params.set("offset", String(offset));
 
-    try {
-      const res = await fetch(`/api/expenses?${params}`);
-      if (res.ok) {
-        const data = (await res.json()) as PaginatedResult<Expense>;
-        setItems(data.items);
-        setTotal(data.total);
+    async function fetchExpenses() {
+      try {
+        const res = await fetch(`/api/expenses?${params}`, { signal: controller.signal });
+        if (!res.ok) {
+          if (!controller.signal.aborted) setLoadFailed(true);
+          return;
+        }
+        const data = (await res.json()) as PaginatedResult<ExpenseListItem>;
+        if (!controller.signal.aborted) {
+          setItems(data.items);
+          setTotal(data.total);
+        }
+      } catch {
+        if (!controller.signal.aborted) setLoadFailed(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
       }
-    } catch {
-      // ignore
-    } finally {
-      setLoading(false);
     }
-  };
+
+    void fetchExpenses();
+    return () => controller.abort();
+  }, [status, startDate, endDate, categoryId, debouncedSearch, offset, retryCount]);
 
   const fetchCategories = async () => {
     try {
@@ -113,23 +128,13 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
 
   useEffect(() => {
     fetchCategories();
+    return () => clearTimeout(debounceRef.current);
   }, []);
-
-  // On filter change, jump back to page 0
-  useEffect(() => {
-    setOffset(0);
-    fetchExpenses(0);
-  }, [status, startDate, endDate, categoryId, debouncedSearch]);
-
-  useEffect(() => {
-    if (offset !== 0) fetchExpenses(offset);
-  }, [offset]);
 
   // Sync `?status=` in URL so the dashboard cards can deep-link to a tab.
   useEffect(() => {
     const url = new URL(window.location.href);
-    if (status) url.searchParams.set("status", status);
-    else url.searchParams.delete("status");
+    url.searchParams.set("status", status || "all");
     window.history.replaceState({}, "", url);
   }, [status]);
 
@@ -174,7 +179,10 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
         {STATUS_TABS.map((tab) => (
           <button
             key={tab.value || "all"}
-            onClick={() => setStatus(tab.value)}
+            onClick={() => {
+              setStatus(tab.value);
+              setOffset(0);
+            }}
             className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors duration-200 cursor-pointer ${
               status === tab.value
                 ? "bg-primary-500 text-white"
@@ -213,7 +221,10 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
           <Input
             type="date"
             value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
+            onChange={(e) => {
+              setStartDate(e.target.value);
+              setOffset(0);
+            }}
           />
         </div>
         <div>
@@ -221,14 +232,20 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
           <Input
             type="date"
             value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
+            onChange={(e) => {
+              setEndDate(e.target.value);
+              setOffset(0);
+            }}
           />
         </div>
         <div className="col-span-2 sm:col-span-1">
           <Label className="text-xs text-slate-400">Category</Label>
           <Select
             value={categoryId || "__all__"}
-            onValueChange={(v) => setCategoryId(v === "__all__" ? "" : v)}
+            onValueChange={(v) => {
+              setCategoryId(v === "__all__" ? "" : v);
+              setOffset(0);
+            }}
           >
             <SelectTrigger>
               <SelectValue placeholder="All" />
@@ -264,15 +281,36 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
             </Card>
           ))}
         </div>
+      ) : loadFailed ? (
+        <div className="space-y-3 py-12 text-center">
+          <p role="alert" className="text-slate-400">Couldn't load expenses.</p>
+          <Button variant="outline" onClick={() => setRetryCount((count) => count + 1)}>
+            Try again
+          </Button>
+        </div>
       ) : items.length === 0 ? (
         <p className="text-slate-400 text-center py-12">No expenses found.</p>
       ) : (
         <div className="space-y-2">
           {items.map((exp) => {
+            const needsReview = exp.status === "needs_review";
+            const draft = exp.draft;
+            const merchant = needsReview
+              ? draft?.merchant?.trim() || exp.file_name || "Receipt"
+              : exp.merchant;
+            const suggestedCategory = draft?.suggested_category?.trim();
+            const reviewSubtitle = [
+              draft?.purchase_date,
+              suggestedCategory && `Suggested: ${suggestedCategory}`,
+            ].filter(Boolean).join(" · ") || "Open to review";
             const subtitle =
-              exp.status === "active"
-                ? `${exp.expense_date ?? ""} · ${getCategoryName(exp.category_id)}`
-                : exp.file_name ?? "";
+              needsReview
+                ? reviewSubtitle
+                : exp.status === "active"
+                  ? `${exp.expense_date ?? ""} · ${getCategoryName(exp.category_id)}`
+                  : exp.file_name ?? "";
+            const amount = needsReview ? draft?.total_amount ?? null : exp.amount;
+            const currency = needsReview ? draft?.currency?.trim().toUpperCase() : exp.currency;
 
             return (
               <Card
@@ -286,12 +324,14 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <p className="font-medium text-white truncate">
-                        {exp.merchant || (
-                          <span className="text-slate-500">Pending parse...</span>
+                        {merchant || (
+                          <span className="text-slate-500">
+                            {exp.status === "processing" ? "Pending parse..." : exp.file_name || "Expense"}
+                          </span>
                         )}
                       </p>
                       {exp.status !== "active" && (
-                        <Badge variant={STATUS_BADGE_VARIANT[exp.status]}>
+                        <Badge className="shrink-0" variant={STATUS_BADGE_VARIANT[exp.status]}>
                           {STATUS_LABELS[exp.status]}
                         </Badge>
                       )}
@@ -302,7 +342,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
                         />
                       )}
                     </div>
-                    <p className="text-sm text-slate-500">{subtitle}</p>
+                    {subtitle && <p className="text-sm text-slate-500 break-words">{subtitle}</p>}
                     {exp.notes && (
                       <p className="text-xs text-slate-500 mt-1 truncate">
                         {exp.notes}
@@ -310,10 +350,16 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
                     )}
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="font-semibold text-white">
-                      ${formatCents(exp.amount)}
-                    </p>
-                    <p className="text-xs text-slate-500">{exp.currency}</p>
+                    {needsReview && amount === null ? (
+                      <p className="text-xs text-slate-400">Total not found</p>
+                    ) : (
+                      <p className="font-semibold text-white">
+                        {!needsReview || currency === "USD" ? "$" : ""}{formatCents(amount)}
+                      </p>
+                    )}
+                    {currency && (
+                      <p className="text-xs text-slate-500">{currency}</p>
+                    )}
                   </div>
                 </a>
                 {exp.status === "active" && (
@@ -337,12 +383,14 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
         </div>
       )}
 
-      <Pagination
-        total={total}
-        limit={PAGE_SIZE}
-        offset={offset}
-        onPageChange={setOffset}
-      />
+      {!loading && !loadFailed && (
+        <Pagination
+          total={total}
+          limit={PAGE_SIZE}
+          offset={offset}
+          onPageChange={setOffset}
+        />
+      )}
 
       {deletingExpense && (
         <ExpenseDeleteConfirm

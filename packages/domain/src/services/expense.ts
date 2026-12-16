@@ -1,9 +1,10 @@
-import { eq, and, or, desc, gte, lte, like, sql, count } from "drizzle-orm";
+import { eq, and, or, desc, gte, lte, like, sql, count, getTableColumns } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../db/index.js";
-import { expenses, categories } from "../db/schema.js";
-import type { Expense, ExpenseStatus, ExpenseSummary, PaginatedResult } from "../types.js";
+import { expenses, categories, parsedExpenses } from "../db/schema.js";
+import type { Expense, ExpenseListItem, ExpenseStatus, ExpenseSummary, PaginatedResult } from "../types.js";
 import { NotFoundError, InvalidStateTransitionError } from "../errors.js";
+import { latestParsedExpenseOrder } from "./parse.js";
 
 // Allowed status transitions. Manual expenses are born `active`. Image-uploaded
 // expenses pass through processing -> needs_review -> active. `failed` is a
@@ -149,32 +150,76 @@ export async function listExpenses(
     search?: string;
     limit?: number;
     offset?: number;
+    includeDraftPreview?: boolean;
   } = {},
-): Promise<PaginatedResult<Expense>> {
+): Promise<PaginatedResult<ExpenseListItem>> {
   const { status, startDate, endDate, categoryId, search, limit = 20, offset = 0 } = opts;
+  const includeDraft = opts.includeDraftPreview && (!status || status === "needs_review");
+  const isDraft = eq(expenses.status, "needs_review");
+  const date = includeDraft
+    ? sql`case when ${isDraft} then ${parsedExpenses.purchase_date} else ${expenses.expense_date} end`
+    : sql`${expenses.expense_date}`;
+  const merchant = includeDraft
+    ? sql`case when ${isDraft} then ${parsedExpenses.merchant} else ${expenses.merchant} end`
+    : expenses.merchant;
 
   const conditions: SQL[] = [eq(expenses.user_id, userId)];
   if (status) conditions.push(eq(expenses.status, status));
-  if (startDate) conditions.push(gte(expenses.expense_date, startDate));
-  if (endDate) conditions.push(lte(expenses.expense_date, endDate));
+  if (startDate) conditions.push(gte(date, startDate));
+  if (endDate) conditions.push(lte(date, endDate));
   if (categoryId) conditions.push(eq(expenses.category_id, categoryId));
   if (search) {
     const pattern = `%${search}%`;
     conditions.push(
-      or(like(expenses.merchant, pattern), like(expenses.notes, pattern))!,
+      or(like(merchant, pattern), like(expenses.notes, pattern))!,
     );
   }
 
   const where = and(...conditions);
 
+  const order = [desc(expenses.updated_at), desc(expenses.created_at), desc(expenses.id)];
+  if (includeDraft) {
+    const latestDraftId = db
+      .select({ id: parsedExpenses.id })
+      .from(parsedExpenses)
+      .where(eq(parsedExpenses.expense_id, expenses.id))
+      .orderBy(...latestParsedExpenseOrder)
+      .limit(1);
+    const join = and(isDraft, eq(parsedExpenses.id, latestDraftId));
+    const countQuery = db.select({ total: count() }).from(expenses);
+    const [rows, [{ total }]] = await db.batch([
+      db.select({
+        ...getTableColumns(expenses),
+        draft: {
+          expenseId: parsedExpenses.expense_id,
+          // D1 batch results use column names as keys.
+          merchant: sql<string | null>`${parsedExpenses.merchant}`.as("draft_merchant"),
+          total_amount: parsedExpenses.total_amount,
+          currency: sql<string | null>`${parsedExpenses.currency}`.as("draft_currency"),
+          purchase_date: parsedExpenses.purchase_date,
+          suggested_category: parsedExpenses.suggested_category,
+        },
+      })
+        .from(expenses)
+        .leftJoin(parsedExpenses, join)
+        .where(where)
+        .orderBy(...order)
+        .limit(limit)
+        .offset(offset),
+      (search || startDate || endDate ? countQuery.leftJoin(parsedExpenses, join) : countQuery)
+        .where(where),
+    ]);
+    const items = rows.map(({ draft, ...row }): ExpenseListItem => {
+      const expense = row as Expense;
+      if (!draft) return { ...expense, draft: null };
+      const { expenseId: _expenseId, ...preview } = draft;
+      return { ...expense, draft: preview };
+    });
+    return { items, total, limit, offset };
+  }
+
   const [items, [{ total }]] = await Promise.all([
-    db
-      .select()
-      .from(expenses)
-      .where(where)
-      .orderBy(desc(expenses.updated_at), desc(expenses.created_at))
-      .limit(limit)
-      .offset(offset) as Promise<Expense[]>,
+    db.select().from(expenses).where(where).orderBy(...order).limit(limit).offset(offset) as Promise<Expense[]>,
     db
       .select({ total: count() })
       .from(expenses)
