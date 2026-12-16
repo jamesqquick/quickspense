@@ -69,6 +69,27 @@ describe("multi-tenant authorization", () => {
     await resetDb();
   });
 
+  it("allows a failed receipt to resume and finish in review", async () => {
+    const db = createDb(env.DB);
+    const user = await createTestUser(db, "retry@example.com");
+    const expense = await expenses.createExpenseForUpload(db, {
+      userId: user.id,
+      file: {
+        fileKey: "expenses/test/receipt.png",
+        fileName: "receipt.png",
+        fileSize: 1024,
+        fileType: "image/png",
+      },
+    });
+    await expenses.updateExpenseStatus(db, expense.id, "failed", "Read failed");
+    await expenses.updateExpenseStatus(db, expense.id, "processing");
+    await expenses.updateExpenseStatus(db, expense.id, "needs_review");
+    expect(await expenses.getExpenseById(db, expense.id)).toMatchObject({
+      status: "needs_review",
+      error_message: null,
+    });
+  });
+
   it("User B cannot access User A's expense", async () => {
     const db = createDb(env.DB);
 

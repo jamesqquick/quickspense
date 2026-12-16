@@ -56,12 +56,14 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
 
     const db = createDb(this.env.DB);
 
-    // Idempotency guard: no-op if the expense is already active or finalized
-    // through another path.
+    // Resume failed expenses before processing so the final transition is valid.
     const shouldSkip = await step.do("idempotency-check", async () => {
       const expense = await expenses.getExpenseById(db, expenseId);
       if (!expense) return true;
-      if (expense.status === "active") return true;
+      if (expense.status === "active" || expense.status === "needs_review") return true;
+      if (expense.status === "failed") {
+        await expenses.updateExpenseStatus(db, expenseId, "processing");
+      }
       return false;
     });
 
