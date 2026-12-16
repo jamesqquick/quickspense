@@ -13,7 +13,7 @@ export class ReceiptModelError extends Error {
         ? "model unavailable"
         : /rate limit|capacity|429/i.test(message)
           ? "rate or capacity limit"
-          : /empty ocr response/i.test(message)
+          : /empty (ocr|model) response/i.test(message)
             ? "empty response"
             : "provider error";
     super(`Receipt AI ${stage} failed for ${model} (${reason})`);
