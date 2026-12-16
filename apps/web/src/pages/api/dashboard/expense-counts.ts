@@ -2,8 +2,7 @@ import type { APIRoute } from "astro";
 import { expenses, createDb } from "@quickspense/domain";
 
 /**
- * Returns counts of the user's expenses grouped by status. Used by the
- * dashboard's "Needs Review" / "Processing" cards.
+ * Returns the user's expense counts by status for the dashboard and Expenses tabs.
  */
 export const GET: APIRoute = async ({ locals }) => {
   const user = locals.user!;

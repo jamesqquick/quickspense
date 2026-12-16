@@ -45,9 +45,10 @@ function formatCents(cents: number | null): string {
 type Props = {
   /** Initial status tab. Defaults to "active". */
   initialStatus?: "" | ExpenseStatus;
+  initialStatusCounts: Record<string, number>;
 };
 
-export function ExpenseList({ initialStatus = "active" }: Props) {
+export function ExpenseList({ initialStatus = "active", initialStatusCounts }: Props) {
   const [items, setItems] = useState<Expense[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -55,6 +56,9 @@ export function ExpenseList({ initialStatus = "active" }: Props) {
   const [loading, setLoading] = useState(true);
 
   const [status, setStatus] = useState<"" | ExpenseStatus>(initialStatus);
+  const [statusCounts, setStatusCounts] = useState(initialStatusCounts);
+  const allStatusCount = Object.values(statusCounts).reduce((sum, count) => sum + count, 0);
+  const statusCountsRequestRef = useRef<AbortController | null>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [categoryId, setCategoryId] = useState("");
@@ -129,11 +133,23 @@ export function ExpenseList({ initialStatus = "active" }: Props) {
     window.history.replaceState({}, "", url);
   }, [status]);
 
-  const handleDeleteConfirm = () => {
-    if (deletingExpense) {
-      setItems((prev) => prev.filter((e) => e.id !== deletingExpense.id));
-    }
+  const handleDeleteConfirm = async () => {
+    if (!deletingExpense) return;
+    setItems((prev) => prev.filter((e) => e.id !== deletingExpense.id));
     setDeletingExpense(null);
+
+    statusCountsRequestRef.current?.abort();
+    const request = new AbortController();
+    statusCountsRequestRef.current = request;
+    try {
+      const res = await fetch("/api/dashboard/expense-counts", { signal: request.signal });
+      if (res.ok) {
+        const counts = (await res.json()) as Record<string, number>;
+        if (!request.signal.aborted) setStatusCounts(counts);
+      }
+    } catch (error) {
+      if (!request.signal.aborted) console.error("[ExpenseList] Could not refresh expense counts:", error);
+    }
   };
 
   const getCategoryName = (id: string | null) => {
@@ -165,7 +181,7 @@ export function ExpenseList({ initialStatus = "active" }: Props) {
                 : "bg-white/5 text-slate-400 hover:bg-white/10 hover:text-slate-200"
             }`}
           >
-            {tab.label}
+            {tab.label} ({tab.value ? (statusCounts[tab.value] ?? 0) : allStatusCount})
           </button>
         ))}
       </div>
