@@ -7,6 +7,7 @@
     "dev": "wrangler dev --persist-to=../../.wrangler",
     "build": "wrangler deploy --dry-run --outdir=dist",
     "check": "tsc --noEmit",
+    "test": "vitest run",
     "deploy": "wrangler deploy --dry-run --outdir=dist && wrangler deploy",
     "preview": "wrangler versions upload --dry-run --outdir=dist"
   },
@@ -19,6 +20,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250410.0",
     "typescript": "^5.7.0",
+    "vitest": "^4.1.5",
     "wrangler": "^4.0.0"
   }
 }
