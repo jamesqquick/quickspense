@@ -66,6 +66,13 @@ export type ExpenseWithParsedData = {
   parsed: ParsedExpense | null;
 };
 
+export type ExpenseListItem = Expense & {
+  draft?: Pick<
+    ParsedExpense,
+    "merchant" | "total_amount" | "currency" | "purchase_date" | "suggested_category"
+  > | null;
+};
+
 export type InvoiceStatus = "draft" | "sent" | "paid" | "void";
 
 export type StripeChargeScope = "platform" | "connected";

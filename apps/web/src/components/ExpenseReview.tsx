@@ -99,7 +99,8 @@ export function ExpenseReview({ expenseId }: Props) {
       setSubtotal(formatCents(p?.subtotal_amount ?? null));
       setTax(formatCents(p?.tax_amount ?? null));
       setTip(formatCents(p?.tip_amount ?? null));
-      setCurrency(exp.currency || p?.currency || "USD");
+      const draftCurrency = exp.status === "needs_review" ? p?.currency?.trim().toUpperCase() : null;
+      setCurrency(draftCurrency || exp.currency || "USD");
       setDate((isActive ? exp.expense_date : p?.purchase_date) ?? "");
       setCategory(exp.category_id ?? "");
       setNotes(exp.notes ?? "");

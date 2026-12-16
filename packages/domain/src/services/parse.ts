@@ -1,8 +1,14 @@
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql } from "drizzle-orm";
 import type { Database } from "../db/index.js";
 import { parsedExpenses } from "../db/schema.js";
 import type { ParsedExpense } from "../types.js";
 import { NotFoundError } from "../errors.js";
+
+export const latestParsedExpenseOrder = [
+  desc(parsedExpenses.created_at),
+  // SQLite timestamps can tie when two drafts are saved in the same second.
+  desc(sql`"parsed_expenses".rowid`),
+];
 
 export async function createParsedExpense(
   db: Database,
@@ -64,7 +70,7 @@ export async function getLatestParsedExpense(
     .select()
     .from(parsedExpenses)
     .where(eq(parsedExpenses.expense_id, expenseId))
-    .orderBy(desc(parsedExpenses.created_at))
+    .orderBy(...latestParsedExpenseOrder)
     .limit(1);
   return row ?? null;
 }
