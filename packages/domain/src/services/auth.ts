@@ -87,6 +87,11 @@ export function createAuth(db: Database, env: AuthEnv) {
       apiKey({
         defaultPrefix: "qs_",
         defaultKeyLength: 32,
+        rateLimit: {
+          enabled: true,
+          timeWindow: 60_000,
+          maxRequests: 120,
+        },
       }),
     ],
     onAPIError: {
