@@ -1,3 +1,7 @@
+import { ReceiptModelError } from "./receipt-model-error.js";
+
+export const RECEIPT_EXTRACTION_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+
 export type ExtractedData = {
   merchant: string | null;
   total: number | null;
@@ -33,15 +37,24 @@ export async function extractStructuredData(
   ai: Ai,
   ocrText: string,
 ): Promise<ExtractedData> {
-  const response = await ai.run("@cf/meta/llama-3.1-8b-instruct", {
-    messages: [
-      { role: "system", content: EXTRACTION_PROMPT },
-      { role: "user", content: ocrText },
-    ],
-    max_tokens: 512,
-  }) as { response?: string };
-
-  const raw = response.response || "{}";
+  let raw: string;
+  try {
+    const response = (await ai.run(RECEIPT_EXTRACTION_MODEL, {
+      messages: [
+        { role: "system", content: EXTRACTION_PROMPT },
+        { role: "user", content: ocrText },
+      ],
+      max_tokens: 512,
+      chat_template_kwargs: { enable_thinking: false },
+    })) as {
+      response?: string;
+      choices?: { message?: { content?: string | null } }[];
+    };
+    raw = response.choices?.[0]?.message?.content ?? response.response ?? "";
+    if (!raw.trim()) throw new Error("Empty model response");
+  } catch (error) {
+    throw new ReceiptModelError("extract", RECEIPT_EXTRACTION_MODEL, error);
+  }
 
   // Try to extract JSON from the response
   let parsed: Record<string, unknown>;
@@ -55,11 +68,15 @@ export async function extractStructuredData(
       try {
         parsed = JSON.parse(jsonMatch[0]);
       } catch {
-        parsed = {};
+        throw new Error("Receipt extraction returned invalid JSON");
       }
     } else {
-      parsed = {};
+      throw new Error("Receipt extraction returned invalid JSON");
     }
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Receipt extraction returned invalid JSON");
   }
 
   return {

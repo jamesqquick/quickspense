@@ -31,7 +31,7 @@ Every layer of Quickspense runs on Cloudflare's Developer Platform:
 | **[Workers](https://developers.cloudflare.com/workers/)** | Two Workers deployed independently -- the Astro SSR web app and the background processing worker |
 | **[D1](https://developers.cloudflare.com/d1/)** | Serverless SQL database storing users, sessions, expenses (with optional receipt image metadata), parsed AI results, categories, and API tokens |
 | **[R2](https://developers.cloudflare.com/r2/)** | Object storage for receipt images with zero egress fees |
-| **[Workers AI](https://developers.cloudflare.com/workers-ai/)** | AI models for OCR (`@cf/google/gemma-4-26b-a4b-it`) and data extraction (`@cf/meta/llama-3.1-8b-instruct`) |
+| **[Workers AI](https://developers.cloudflare.com/workers-ai/)** | AI model for OCR and data extraction (`@cf/google/gemma-4-26b-a4b-it`) |
 | **[Workflows](https://developers.cloudflare.com/workflows/)** | Durable, retryable multi-step receipt processing with automatic recovery |
 | **[Email Workers](https://developers.cloudflare.com/email-routing/email-workers/)** | Password reset and transactional emails handled at the edge |
 | **[Service Bindings](https://developers.cloudflare.com/workers/runtime-apis/bindings/service-bindings/)** | Web Worker triggers processing Workflows via service binding to the background Worker |
