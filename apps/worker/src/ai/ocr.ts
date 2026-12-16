@@ -1,35 +1,45 @@
-/**
- * Extract raw text from a receipt image using a multimodal model.
- *
- * We use @cf/google/gemma-3-12b-it, which is multimodal (text + image) and
- * not gated by a license prompt (unlike Meta's Llama vision models, which
- * require submitting 'agree' and exclude EU users).
- */
+import { ReceiptModelError } from "./receipt-model-error.js";
+
+export const RECEIPT_OCR_MODEL = "@cf/google/gemma-4-26b-a4b-it";
+
+/** Extract raw text from a receipt image using Workers AI vision. */
 export async function extractTextFromImage(
   ai: Ai,
   imageBase64: string,
   mimeType: string,
 ): Promise<string> {
-  const response = (await ai.run("@cf/google/gemma-3-12b-it", {
-    messages: [
-      {
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text: "Extract all text from this receipt image. Include every line of text exactly as it appears. Output only the extracted text, nothing else.",
-          },
-          {
-            type: "image_url",
-            image_url: {
-              url: `data:${mimeType};base64,${imageBase64}`,
+  try {
+    const response = (await ai.run(RECEIPT_OCR_MODEL, {
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Extract all text from this receipt image. Include every line of text exactly as it appears. Output only the extracted text, nothing else.",
             },
-          },
-        ],
-      },
-    ],
-    max_tokens: 2048,
-  })) as { response?: string };
+            {
+              type: "image_url",
+              image_url: {
+                url: `data:${mimeType};base64,${imageBase64}`,
+              },
+            },
+          ],
+        },
+      ],
+      max_tokens: 2048,
+      chat_template_kwargs: { enable_thinking: false },
+    })) as {
+      response?: string;
+      choices?: { message?: { content?: string | null } }[];
+    };
 
-  return response.response || "";
+    const text = (
+      response.choices?.[0]?.message?.content ?? response.response
+    )?.trim();
+    if (!text) throw new Error("Empty OCR response");
+    return text;
+  } catch (error) {
+    throw new ReceiptModelError("ocr", RECEIPT_OCR_MODEL, error);
+  }
 }
