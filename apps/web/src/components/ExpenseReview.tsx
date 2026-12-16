@@ -8,7 +8,7 @@ import type {
   ExpenseStatusUpdate,
   ExpenseWithParsedData,
 } from "@quickspense/domain";
-import { EXPENSE_PROGRESS_STEPS, EXPENSE_STEP_LABELS } from "@quickspense/domain";
+import { EXPENSE_PROGRESS_STEPS, EXPENSE_STEP_LABELS, PDF_RECEIPT_TYPE } from "@quickspense/domain";
 import { ExpenseDeleteConfirm } from "./ExpenseDeleteConfirm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Trash2 } from "lucide-react";
+import { FileText, Trash2 } from "lucide-react";
 import { getApiErrorMessage } from "@/lib/apiError";
 
 type Props = {
@@ -368,7 +368,8 @@ export function ExpenseReview({ expenseId }: Props) {
     return <p className="text-red-400">Expense not found</p>;
   }
 
-  const hasImage = !!expense.file_key;
+  const hasReceipt = !!expense.file_key;
+  const receiptUrl = `/api/expenses/${expenseId}/image`;
   const isProcessing = expense.status === "processing";
   const isNeedsReview = expense.status === "needs_review";
   const isActive = expense.status === "active";
@@ -385,19 +386,32 @@ export function ExpenseReview({ expenseId }: Props) {
   return (
     <div
       className={
-        hasImage
+        hasReceipt
           ? "grid grid-cols-1 lg:grid-cols-2 gap-8"
           : "max-w-2xl"
       }
     >
-      {/* Image (if attached) */}
-      {hasImage && (
+      {hasReceipt && (
         <div>
-          <img
-            src={`/api/expenses/${expenseId}/image`}
-            alt="Receipt"
-            className="w-full max-h-[60vh] lg:max-h-none object-contain rounded-2xl border border-white/10 bg-black/20"
-          />
+          {expense.file_type === PDF_RECEIPT_TYPE ? (
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
+              <p className="flex items-center gap-2 text-sm text-slate-300">
+                <FileText className="size-5 shrink-0" aria-hidden="true" />
+                <span className="break-all">{expense.file_name || "Receipt PDF"}</span>
+              </p>
+              <Button asChild variant="outline">
+                <a href={receiptUrl} download={expense.file_name || "receipt.pdf"}>
+                  Download receipt PDF
+                </a>
+              </Button>
+            </div>
+          ) : (
+            <img
+              src={receiptUrl}
+              alt="Receipt"
+              className="w-full max-h-[60vh] lg:max-h-none object-contain rounded-2xl border border-white/10 bg-black/20"
+            />
+          )}
         </div>
       )}
 
@@ -593,7 +607,7 @@ export function ExpenseReview({ expenseId }: Props) {
               {saving ? "Saving..." : "Save"}
             </Button>
           )}
-          {isFailed && hasImage && (
+          {isFailed && hasReceipt && (
             <Button
               variant="outline"
               onClick={handleReprocess}

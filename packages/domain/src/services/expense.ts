@@ -4,9 +4,10 @@ import type { Database } from "../db/index.js";
 import { expenses, categories, parsedExpenses } from "../db/schema.js";
 import type { Expense, ExpenseListItem, ExpenseStatus, ExpenseSummary, PaginatedResult } from "../types.js";
 import { NotFoundError, InvalidStateTransitionError } from "../errors.js";
+import { validateReceiptFile } from "../receipt-file.js";
 import { latestParsedExpenseOrder } from "./parse.js";
 
-// Allowed status transitions. Manual expenses are born `active`. Image-uploaded
+// Allowed status transitions. Manual expenses are born `active`. Receipt-uploaded
 // expenses pass through processing -> needs_review -> active. `failed` is a
 // terminal-ish state from which the user can retry (back to processing).
 const VALID_TRANSITIONS: Record<ExpenseStatus, ExpenseStatus[]> = {
@@ -23,8 +24,36 @@ type FileMeta = {
   fileType: string;
 };
 
+export async function storeReceiptForExpense(
+  bucket: Pick<R2Bucket, "put" | "delete">,
+  receipt: File,
+  createExpense: (file: FileMeta) => Promise<Expense>,
+): Promise<Expense> {
+  const fileType = await validateReceiptFile(receipt);
+  const fileKey = `expenses/${crypto.randomUUID()}`;
+  await bucket.put(fileKey, receipt, {
+    httpMetadata: { contentType: fileType },
+  });
+
+  try {
+    return await createExpense({
+      fileKey,
+      fileType,
+      fileName: receipt.name,
+      fileSize: receipt.size,
+    });
+  } catch (error) {
+    try {
+      await bucket.delete(fileKey);
+    } catch (cleanupError) {
+      console.error("Receipt storage cleanup failed:", fileKey, cleanupError);
+    }
+    throw error;
+  }
+}
+
 /**
- * Create an expense in `processing` state from an uploaded receipt image.
+ * Create an expense in `processing` state from an uploaded receipt.
  * The workflow will populate parsed data and move it to `needs_review`.
  */
 export async function createExpenseForUpload(
@@ -79,8 +108,8 @@ export async function createExpenseForUpload(
 }
 
 /**
- * Create an expense manually with all fields provided. Optionally attach an
- * image (no parsing). Result is `active` immediately.
+ * Create an expense manually with all fields provided and an optional receipt.
+ * Result is `active` immediately.
  */
 export async function createManualExpense(
   db: Database,

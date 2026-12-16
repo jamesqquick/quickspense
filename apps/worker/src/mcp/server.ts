@@ -8,6 +8,11 @@ import {
   NotFoundError,
   InvalidStateTransitionError,
   ForbiddenError,
+  MAX_RECEIPT_PDF_PAGES,
+  MAX_RECEIPT_SIZE,
+  RECEIPT_START_ERROR,
+  uploadReceiptSchema,
+  ValidationError,
 } from "@quickspense/domain";
 import type { Database } from "@quickspense/domain";
 import type { Env } from "../index.js";
@@ -22,6 +27,14 @@ function errorResponse(message: string) {
   };
 }
 
+function toolResponse(result: unknown) {
+  return {
+    content: [
+      { type: "text" as const, text: typeof result === "string" ? result : JSON.stringify(result, null, 2) },
+    ],
+  };
+}
+
 /**
  * Wrap a tool handler so domain errors are converted to MCP error responses
  * rather than bubbling up as unhandled exceptions.
@@ -30,18 +43,14 @@ async function runTool<T>(
   fn: () => Promise<T>,
 ): Promise<{ content: Array<{ type: "text"; text: string }>; isError?: boolean }> {
   try {
-    const result = await fn();
-    return {
-      content: [
-        { type: "text", text: typeof result === "string" ? result : JSON.stringify(result, null, 2) },
-      ],
-    };
+    return toolResponse(await fn());
   } catch (e: unknown) {
     if (
       e instanceof NotFoundError ||
       e instanceof ConflictError ||
       e instanceof InvalidStateTransitionError ||
-      e instanceof ForbiddenError
+      e instanceof ForbiddenError ||
+      e instanceof ValidationError
     ) {
       return errorResponse(e.message);
     }
@@ -104,7 +113,7 @@ export function createServer(env: Env, db: Database, userId: string): McpServer 
 
   server.tool(
     "create_expense",
-    "Create a manual expense (no image attached, status='active')",
+    "Create a manual expense (no receipt attached, status='active')",
     {
       merchant: z.string().describe("Merchant name"),
       amount: z.number().int().positive().describe("Amount in cents"),
@@ -125,6 +134,68 @@ export function createServer(env: Env, db: Database, userId: string): McpServer 
           notes,
         }),
       ),
+  );
+
+  server.tool(
+    "upload_receipt",
+    "Upload a PDF, JPEG, PNG, or WebP receipt and queue expense extraction. " +
+      `PDF extraction requires selectable text and supports up to ${MAX_RECEIPT_PDF_PAGES} pages. ` +
+      "Use get_expense with the returned expenseId to check status and review the extracted fields.",
+    uploadReceiptSchema.shape,
+    async ({ filename, mimeType, base64 }) => {
+      try {
+        let binary: string;
+        try {
+          binary = atob(base64);
+        } catch {
+          return errorResponse("Provide valid base64 file bytes without a data URL prefix.");
+        }
+        if (binary.length > MAX_RECEIPT_SIZE) {
+          return errorResponse("File must be 10 MiB or smaller.");
+        }
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index++) {
+          bytes[index] = binary.charCodeAt(index);
+        }
+        const receipt = new File([bytes], filename, { type: mimeType });
+        const expense = await expenses.storeReceiptForExpense(env.BUCKET, receipt, (file) =>
+          expenses.createExpenseForUpload(db, { userId, file }),
+        );
+
+        let instance: WorkflowInstance;
+        try {
+          instance = await env.EXPENSE_WORKFLOW.create({ params: { expenseId: expense.id, userId } });
+        } catch (error) {
+          console.error("MCP receipt workflow start failed:", expense.id, error);
+          // Return the saved expense so the caller can retry it without uploading again.
+          try {
+            await expenses.updateExpenseStatus(db, expense.id, "failed", RECEIPT_START_ERROR);
+            return toolResponse({ expenseId: expense.id, status: "failed", error: RECEIPT_START_ERROR });
+          } catch (statusError) {
+            console.error("MCP receipt status could not be updated:", expense.id, statusError);
+            return toolResponse({
+              expenseId: expense.id,
+              error: "Receipt saved, but processing could not be confirmed. Check the expense before retrying.",
+            });
+          }
+        }
+
+        try {
+          await expenses.updateExpenseWorkflowId(db, expense.id, instance.id);
+        } catch (error) {
+          console.error("MCP receipt workflow ID could not be saved:", expense.id, error);
+        }
+        return toolResponse({
+          expenseId: expense.id,
+          status: "processing",
+          workflowId: instance.id,
+        });
+      } catch (error) {
+        if (error instanceof ValidationError) return errorResponse(error.message);
+        console.error("MCP receipt upload failed:", error);
+        return errorResponse("We couldn't upload this receipt. Please try again.");
+      }
+    },
   );
 
   server.tool(
@@ -215,7 +286,7 @@ export function createServer(env: Env, db: Database, userId: string): McpServer 
           throw new InvalidStateTransitionError(expense.status, "processing");
         }
         if (!expense.file_key) {
-          throw new Error("Expense has no attached image to reprocess");
+          throw new ValidationError("Expense has no attached receipt to reprocess");
         }
         const instance = await env.EXPENSE_WORKFLOW.create({
           params: { expenseId, userId },

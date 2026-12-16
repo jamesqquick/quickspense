@@ -3,15 +3,18 @@ import {
   WorkflowStep,
   WorkflowEvent,
 } from "cloudflare:workers";
+import { NonRetryableError } from "cloudflare:workflows";
 import {
   createDb,
   createLogger,
   expenses,
   parse,
+  PDF_RECEIPT_TYPE,
   type ExpenseStatusUpdate,
 } from "@quickspense/domain";
 import type { Env } from "./index.js";
 import { extractTextFromImage } from "./ai/ocr.js";
+import { extractTextFromPdf, ReceiptPdfError } from "./ai/pdf.js";
 import {
   extractStructuredData,
   normalizeExtractedData,
@@ -24,9 +27,7 @@ type WorkflowParams = {
 };
 
 /**
- * Renamed from `ReceiptProcessingWorkflow`. Processes an expense's attached
- * image: OCR -> structured extract -> normalize -> persist parsed data ->
- * status `needs_review`. The user then reviews and finalizes.
+ * Reads the attached receipt, extracts expense fields and saves them for review.
  */
 export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
   Env,
@@ -58,7 +59,7 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
 
     // Resume failed expenses before processing so the final transition is valid.
     const shouldSkip = await step.do("idempotency-check", async () => {
-      const expense = await expenses.getExpenseById(db, expenseId);
+      const expense = await expenses.getExpenseForUser(db, expenseId, userId);
       if (!expense) return true;
       if (expense.status === "active" || expense.status === "needs_review") return true;
       if (expense.status === "failed") {
@@ -82,7 +83,7 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
         detail: "Starting receipt processing...",
       });
 
-      // OCR step. Combines R2 fetch + OCR call to keep step output under 1 MiB.
+      // Keep the original file out of the serialized step output.
       const ocrText = await step.do(
         "ocr",
         {
@@ -90,16 +91,24 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
           timeout: "2 minutes",
         },
         async () => {
-          const expense = await expenses.getExpenseById(db, expenseId);
+          const expense = await expenses.getExpenseForUser(db, expenseId, userId);
           if (!expense) throw new Error(`Expense ${expenseId} not found`);
           if (!expense.file_key || !expense.file_type) {
-            throw new Error(`Expense ${expenseId} has no attached image`);
+            throw new Error(`Expense ${expenseId} has no attached receipt`);
           }
 
           const object = await this.env.BUCKET.get(expense.file_key);
           if (!object) throw new Error(`File not found in R2: ${expense.file_key}`);
 
           const arrayBuffer = await object.arrayBuffer();
+          if (expense.file_type === PDF_RECEIPT_TYPE) {
+            try {
+              return await extractTextFromPdf(arrayBuffer);
+            } catch (error) {
+              if (error instanceof ReceiptPdfError) throw new NonRetryableError(error.message);
+              throw error;
+            }
+          }
           const bytes = new Uint8Array(arrayBuffer);
           let binary = "";
           for (let i = 0; i < bytes.length; i++) {
@@ -175,7 +184,7 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
       // AI provider responses into the UI.
       logger.error("Workflow failed", { error });
       const userMessage =
-        "We couldn't read this receipt. Try uploading a clearer image, or enter the expense manually.";
+        "We couldn't read this receipt. Try a clearer image or a PDF with selectable text, or enter it manually.";
       await step.do("mark-failed", async () => {
         await expenses.updateExpenseStatus(db, expenseId, "failed", userMessage);
       });

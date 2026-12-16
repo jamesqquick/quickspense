@@ -30,7 +30,7 @@ export const POST: APIRoute = async ({ params, locals }) => {
 
   if (!expense.file_key) {
     return new Response(
-      JSON.stringify({ error: "Expense has no attached image to reprocess" }),
+      JSON.stringify({ error: "Expense has no attached receipt to reprocess" }),
       { status: 400, headers: { "Content-Type": "application/json" } },
     );
   }

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import type { Category } from "@quickspense/domain";
+import { getReceiptFileError, RECEIPT_FILE_ACCEPT, RECEIPT_FORMATS, type Category } from "@quickspense/domain";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,7 +13,6 @@ export type ExpenseFormValues = {
   expense_date: string;
   category_id: string;
   notes: string;
-  /** Optional image file. Stored as-is; not parsed. */
   file?: File | null;
 };
 
@@ -24,8 +23,7 @@ type ExpenseFormProps = {
   onCancel?: () => void;
   submitLabel: string;
   submittingLabel: string;
-  /** Show the optional image attachment field. Defaults to false (legacy edit modal). */
-  showImageField?: boolean;
+  showReceiptField?: boolean;
 };
 
 const defaultValues: ExpenseFormValues = {
@@ -38,9 +36,6 @@ const defaultValues: ExpenseFormValues = {
   file: null,
 };
 
-const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
-
 export function ExpenseForm({
   categories,
   initialValues,
@@ -48,7 +43,7 @@ export function ExpenseForm({
   onCancel,
   submitLabel,
   submittingLabel,
-  showImageField = false,
+  showReceiptField = false,
 }: ExpenseFormProps) {
   const [values, setValues] = useState<ExpenseFormValues>(
     initialValues ?? defaultValues,
@@ -62,20 +57,10 @@ export function ExpenseForm({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] ?? null;
-    if (file) {
-      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-        setValidationError("Image must be JPEG, PNG, or WEBP");
-        e.target.value = "";
-        return;
-      }
-      if (file.size > MAX_IMAGE_SIZE) {
-        setValidationError("Image must be under 10MB");
-        e.target.value = "";
-        return;
-      }
-    }
-    setValidationError(null);
-    setValues((v) => ({ ...v, file }));
+    const error = file ? getReceiptFileError(file) : null;
+    if (error) e.target.value = "";
+    setValidationError(error);
+    setValues((v) => ({ ...v, file: error ? null : file }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -83,7 +68,7 @@ export function ExpenseForm({
     setValidationError(null);
 
     const amountCents = Math.round(parseFloat(values.amount) * 100);
-    if (isNaN(amountCents) || amountCents <= 0) {
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
       setValidationError("Amount must be greater than 0");
       return;
     }
@@ -91,8 +76,8 @@ export function ExpenseForm({
     setSubmitting(true);
     try {
       await onSubmit(values);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+    } catch {
+      toast.error("We couldn't create this expense. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -163,18 +148,17 @@ export function ExpenseForm({
           onChange={set("notes")}
         />
       </div>
-      {showImageField && (
+      {showReceiptField && (
         <div>
-          <Label htmlFor="image">Receipt image (optional)</Label>
+          <Label htmlFor="receipt-file">Receipt file (optional)</Label>
           <Input
-            id="image"
+            id="receipt-file"
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept={RECEIPT_FILE_ACCEPT}
             onChange={handleFileChange}
           />
           <p className="text-xs text-slate-500 mt-1">
-            JPEG, PNG, or WEBP up to 10MB. Image is stored alongside the
-            expense, not parsed.
+            {RECEIPT_FORMATS} up to 10 MiB. The original file is saved with the expense.
           </p>
           {values.file && (
             <p className="text-xs text-slate-400 mt-1">

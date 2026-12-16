@@ -5,6 +5,10 @@ import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
   output: "server",
+  security: {
+    // Allow a 10 MiB receipt and the multipart form overhead.
+    actionBodySizeLimit: 11 * 1024 * 1024,
+  },
   adapter: cloudflare({
     // Share local D1 / R2 state with the worker's wrangler dev process.
     // Both apps point at the repo-root `.wrangler/` directory. Wrangler's

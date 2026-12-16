@@ -1,4 +1,4 @@
-import { expenses, type Logger, type Database } from "@quickspense/domain";
+import { expenses, RECEIPT_START_ERROR, type Logger, type Database } from "@quickspense/domain";
 
 type TriggerResult =
   | { success: true; workflowId: string }
@@ -6,7 +6,7 @@ type TriggerResult =
 
 /**
  * Trigger the expense-processing workflow (OCR + extract + persist parsed
- * data on an expense uploaded as an image).
+ * data on an uploaded receipt).
  *
  * In production, uses the Service Binding (`worker.fetch`).
  * In local dev (when `workerDevUrl` is set), uses a plain HTTP fetch to the
@@ -25,7 +25,7 @@ export async function triggerExpenseWorkflow(
   logger?: Logger,
   workerDevUrl?: string,
 ): Promise<TriggerResult> {
-  const body = JSON.stringify({ expenseId, userId });
+  const body = JSON.stringify({ expenseId, userId, workflowId: crypto.randomUUID() });
   let lastError: unknown = null;
 
   const useDirectFetch = Boolean(workerDevUrl);
@@ -49,7 +49,9 @@ export async function triggerExpenseWorkflow(
 
       if (res.ok) {
         const { workflowId } = (await res.json()) as { workflowId: string };
-        await expenses.updateExpenseWorkflowId(db, expenseId, workflowId);
+        await expenses.updateExpenseWorkflowId(db, expenseId, workflowId).catch((error) => {
+          logger?.error("Could not save started workflow ID", { expenseId, workflowId, error });
+        });
         return { success: true, workflowId };
       }
 
@@ -66,8 +68,6 @@ export async function triggerExpenseWorkflow(
   // User-facing message. Intentionally generic — internal failure modes
   // (network, fetch, status codes) are noise to the user. Full details go
   // to the structured logger so we can debug from observability tools.
-  const userMessage = "We couldn't start receipt processing. Try again.";
-
   logger?.error("Workflow trigger failed after retries", {
     expenseId,
     userId,
@@ -80,11 +80,11 @@ export async function triggerExpenseWorkflow(
   try {
     const current = await expenses.getExpenseById(db, expenseId);
     if (current?.status === "processing" && !current.workflow_id) {
-      await expenses.updateExpenseStatus(db, expenseId, "failed", userMessage);
+      await expenses.updateExpenseStatus(db, expenseId, "failed", RECEIPT_START_ERROR);
     }
   } catch (e) {
     logger?.error("Failed to mark expense as failed", { expenseId, error: e });
   }
 
-  return { success: false, error: userMessage };
+  return { success: false, error: RECEIPT_START_ERROR };
 }

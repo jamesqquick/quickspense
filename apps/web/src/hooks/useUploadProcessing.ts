@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { actions } from "astro:actions";
 import { toast } from "sonner";
 import {
   EXPENSE_PROGRESS_STEPS,
@@ -15,7 +16,7 @@ export type { UploadStage };
 export type FileItem = {
   id: string;
   file: File;
-  preview: string;
+  preview: string | null;
   status: "pending" | "uploading" | "success" | "failed";
   expenseId?: string;
   error?: string;
@@ -193,6 +194,7 @@ export function useUploadProcessing({
       const total = items.length;
       const successIds: string[] = [];
       let failedCount = 0;
+      let validationMessage: string | undefined;
 
       // Phase 1: Upload all files sequentially.
       for (let i = 0; i < items.length; i++) {
@@ -205,15 +207,12 @@ export function useUploadProcessing({
         form.append("parse", "true");
 
         try {
-          const res = await fetch("/api/expenses", {
-            method: "POST",
-            body: form,
-          });
-          if (res.ok) {
-            const expense = (await res.json()) as { id: string };
-            successIds.push(expense.id);
+          const { data, error } = await actions.expense.create(form);
+          if (!error) {
+            successIds.push(data.id);
           } else {
             failedCount += 1;
+            if (total === 1 && error.code === "BAD_REQUEST") validationMessage = error.message;
           }
         } catch {
           failedCount += 1;
@@ -224,7 +223,7 @@ export function useUploadProcessing({
       if (successIds.length === 0) {
         setStage({ type: "error", successCount: 0, totalCount: total });
         toast.error(
-          `Upload failed for all ${total} file${total === 1 ? "" : "s"}`,
+          validationMessage ?? `Could not upload ${total === 1 ? "the receipt" : `any of the ${total} receipts`}.`,
         );
         setTimeout(() => onErrorRef.current(), 1500);
         return;

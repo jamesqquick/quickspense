@@ -10,8 +10,10 @@ import {
   StripeConnectionOperationConflictError,
   stripeConnections,
   updateManualInvoiceSchema,
+  ValidationError,
   type PayInvoiceInput,
 } from "@quickspense/domain";
+import { createExpenseFromForm } from "@/lib/expenseUpload";
 import { payInvoice } from "@/lib/invoiceCheckout";
 import { deleteInvoice, voidInvoice } from "@/lib/invoiceVoid";
 import { createStripeClient, createStripeOAuthClient } from "@/lib/stripe";
@@ -36,6 +38,29 @@ function toActionError(error: unknown): ActionError {
 }
 
 export const server = {
+  expense: {
+    create: defineAction({
+      accept: "form",
+      input: z.instanceof(FormData),
+      handler: async (form, { locals }) => {
+        if (!locals.user) throw new ActionError({ code: "UNAUTHORIZED" });
+
+        try {
+          const expense = await createExpenseFromForm(form, locals, locals.user.id);
+          return { id: expense.id };
+        } catch (error) {
+          if (error instanceof ValidationError) {
+            throw new ActionError({ code: "BAD_REQUEST", message: error.message });
+          }
+          locals.logger.error("Expense creation failed", { error });
+          throw new ActionError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "We couldn't create this expense. Please try again.",
+          });
+        }
+      },
+    }),
+  },
   invoice: {
     createManual: defineAction({
       accept: "json",

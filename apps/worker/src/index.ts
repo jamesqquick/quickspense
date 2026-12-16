@@ -1,5 +1,6 @@
 import { createMcpHandler } from "agents/mcp";
 import { createDb, createLogger, newRequestId, createAuth } from "@quickspense/domain";
+import { z } from "zod";
 import { createServer } from "./mcp/server.js";
 import type { ExpenseStatusDO } from "./expense-status.js";
 
@@ -15,6 +16,12 @@ export interface Env {
   BETTER_AUTH_SECRET: string;
   BETTER_AUTH_URL: string;
 }
+
+const workflowTriggerSchema = z.object({
+  expenseId: z.string().min(1).max(100),
+  userId: z.string().min(1).max(100),
+  workflowId: z.uuid().optional(),
+});
 
 export default {
   async fetch(
@@ -50,13 +57,17 @@ export default {
 
     // Workflow trigger endpoint (called via Service Binding from web app).
     if (url.pathname === "/workflow/trigger" && request.method === "POST") {
+      // The service binding uses https://worker; the direct URL is for local dev.
+      if (url.origin !== "https://worker" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+        return new Response("Not found", { status: 404 });
+      }
+      const parsed = workflowTriggerSchema.safeParse(await request.json().catch(() => null));
+      if (!parsed.success) return Response.json({ error: "Invalid request" }, { status: 400 });
+      const { expenseId, userId, workflowId } = parsed.data;
       try {
-        const { expenseId, userId } = (await request.json()) as {
-          expenseId: string;
-          userId: string;
-        };
         logger.info("Workflow trigger received", { expenseId, userId });
         const instance = await env.EXPENSE_WORKFLOW.create({
+          id: workflowId,
           params: { expenseId, userId },
         });
         logger.info("Workflow instance created", {
@@ -66,6 +77,9 @@ export default {
         });
         return Response.json({ workflowId: instance.id });
       } catch (e) {
+        if (workflowId && e instanceof Error && e.message.includes("(instance.already_exists)")) {
+          return Response.json({ workflowId });
+        }
         logger.error("Workflow trigger error", { error: e });
         return Response.json(
           { error: "Failed to trigger workflow" },
