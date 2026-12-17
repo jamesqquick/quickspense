@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import type { Expense, ExpenseListItem, ExpenseStatus, Category, PaginatedResult } from "@quickspense/domain";
+import type { Expense, ExpenseListItem, ExpenseOverview, ExpenseStatus, Category, PaginatedResult } from "@quickspense/domain";
 import { ExpenseDeleteConfirm } from "./ExpenseDeleteConfirm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,9 +46,10 @@ type Props = {
   /** Initial status tab. Defaults to "active". */
   initialStatus?: "" | ExpenseStatus;
   initialStatusCounts: Record<string, number>;
+  initialOverview: ExpenseOverview | null;
 };
 
-export function ExpenseList({ initialStatus = "active", initialStatusCounts }: Props) {
+export function ExpenseList({ initialStatus = "active", initialStatusCounts, initialOverview }: Props) {
   const [items, setItems] = useState<ExpenseListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -63,6 +64,8 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
   const statusCountsRequestRef = useRef<AbortController | null>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [overviewData, setOverview] = useState(initialOverview);
+  const overview = loadFailed ? null : overviewData;
   const [categoryId, setCategoryId] = useState("");
 
   const [search, setSearch] = useState("");
@@ -91,25 +94,34 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
     if (endDate) params.set("endDate", endDate);
     if (categoryId) params.set("categoryId", categoryId);
     if (debouncedSearch) params.set("search", debouncedSearch);
+    params.set("includeOverview", "true");
     params.set("limit", String(PAGE_SIZE));
     params.set("offset", String(offset));
 
     async function fetchExpenses() {
+      let movedPage = false;
       try {
         const res = await fetch(`/api/expenses?${params}`, { signal: controller.signal });
         if (!res.ok) {
           if (!controller.signal.aborted) setLoadFailed(true);
           return;
         }
-        const data = (await res.json()) as PaginatedResult<ExpenseListItem>;
+        const data = (await res.json()) as PaginatedResult<ExpenseListItem> & { overview: ExpenseOverview };
         if (!controller.signal.aborted) {
+          const lastOffset = Math.floor(Math.max(data.total - 1, 0) / PAGE_SIZE) * PAGE_SIZE;
+          if (offset > lastOffset) {
+            movedPage = true;
+            setOffset(lastOffset);
+            return;
+          }
           setItems(data.items);
           setTotal(data.total);
+          setOverview(data.overview);
         }
       } catch {
         if (!controller.signal.aborted) setLoadFailed(true);
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted && !movedPage) setLoading(false);
       }
     }
 
@@ -140,7 +152,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
 
   const handleDeleteConfirm = async () => {
     if (!deletingExpense) return;
-    setItems((prev) => prev.filter((e) => e.id !== deletingExpense.id));
+    setRetryCount((count) => count + 1);
     setDeletingExpense(null);
 
     statusCountsRequestRef.current?.abort();
@@ -174,6 +186,42 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
 
   return (
     <div className="space-y-6">
+      <section aria-labelledby="expense-overview-heading">
+        <Card className="space-y-4 p-4 sm:p-6">
+          <h2 id="expense-overview-heading" className="text-lg font-semibold text-white">
+            Overview
+            <span aria-live="polite" aria-busy={loading} className="tabular-nums">
+              {overview && ` (${overview.count})`}
+            </span>
+          </h2>
+          <dl>
+            <dt className="text-sm text-slate-400">Total amount</dt>
+            <dd
+              aria-live="polite"
+              aria-busy={loading}
+              className="flex min-h-8 items-center gap-x-4 overflow-x-auto whitespace-nowrap text-xl font-semibold tabular-nums text-white"
+            >
+              {overview ? (
+                overview.totals.length > 0
+                  ? overview.totals.map(({ currency, amount }) => (
+                      <span key={currency ?? ""}>
+                        {formatCents(amount)} {currency ?? "Currency unknown"}
+                      </span>
+                    ))
+                  : overview.count > 0 ? "No amounts available" : "0.00"
+              ) : !loading && (
+                <>
+                  <p className="text-sm font-normal text-slate-400">Couldn't load totals.</p>
+                  <Button variant="outline" size="sm" onClick={() => setRetryCount((count) => count + 1)}>
+                    Try again
+                  </Button>
+                </>
+              )}
+            </dd>
+          </dl>
+        </Card>
+      </section>
+
       {/* Status tabs */}
       <div className="flex gap-2 flex-wrap">
         {STATUS_TABS.map((tab) => (
@@ -217,8 +265,9 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
       {/* Filters */}
       <div className="grid grid-cols-2 sm:flex gap-3 sm:gap-4 sm:flex-wrap sm:items-end">
         <div>
-          <Label className="text-xs text-slate-400">From</Label>
+          <Label htmlFor="expense-start-date" className="text-xs text-slate-400">From</Label>
           <Input
+            id="expense-start-date"
             type="date"
             value={startDate}
             onChange={(e) => {
@@ -228,8 +277,9 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
           />
         </div>
         <div>
-          <Label className="text-xs text-slate-400">To</Label>
+          <Label htmlFor="expense-end-date" className="text-xs text-slate-400">To</Label>
           <Input
+            id="expense-end-date"
             type="date"
             value={endDate}
             onChange={(e) => {
