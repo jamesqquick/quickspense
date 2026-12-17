@@ -26,7 +26,13 @@ const initialStatus: "" | ExpenseStatus =
       : "active";
 
 const db = createDb(Astro.locals.cloudflare.env.DB);
-const initialStatusCounts = await expenses.countExpensesByStatus(db, user.id);
+const [initialStatusCounts, initialOverview] = await Promise.all([
+  expenses.countExpensesByStatus(db, user.id),
+  expenses.getExpenseOverview(db, user.id, { status: initialStatus || undefined }).catch((error) => {
+    Astro.locals.logger.error("Expense overview failed", { error });
+    return null;
+  }),
+]);
 ---
 
 <Layout>
@@ -44,5 +50,10 @@ const initialStatusCounts = await expenses.countExpensesByStatus(db, user.id);
       Upload Receipts
     </a>
   </PageHeader>
-  <ExpenseList initialStatus={initialStatus} initialStatusCounts={initialStatusCounts} client:load />
+  <ExpenseList
+    initialStatus={initialStatus}
+    initialStatusCounts={initialStatusCounts}
+    initialOverview={initialOverview}
+    client:load
+  />
 </Layout>

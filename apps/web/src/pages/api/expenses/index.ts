@@ -32,6 +32,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
   const list = await expenses.listExpenses(db, user.id, {
     ...params.data,
     includeDraftPreview: url.searchParams.get("includeDraftPreview") === "true",
+    includeOverview: url.searchParams.get("includeOverview") === "true",
   });
   return new Response(JSON.stringify(list), {
     headers: { "Content-Type": "application/json" },
