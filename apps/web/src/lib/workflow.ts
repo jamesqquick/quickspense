@@ -78,10 +78,7 @@ export async function triggerExpenseWorkflow(
   // upload). Reprocess attempts leave the expense in its existing state and
   // surface the error via HTTP status.
   try {
-    const current = await expenses.getExpenseById(db, expenseId);
-    if (current?.status === "processing" && !current.workflow_id) {
-      await expenses.updateExpenseStatus(db, expenseId, "failed", RECEIPT_START_ERROR);
-    }
+    await expenses.completeExpenseReceiptProcessing(db, expenseId, userId, null, "failed", RECEIPT_START_ERROR);
   } catch (e) {
     logger?.error("Failed to mark expense as failed", { expenseId, error: e });
   }

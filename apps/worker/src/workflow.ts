@@ -46,10 +46,11 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
     step: WorkflowStep,
   ): Promise<void> {
     const { expenseId, userId } = event.payload;
+    const workflowId = event.instanceId;
     const logger = createLogger({
       service: "worker",
       workflow: "expense-processing",
-      workflowId: event.instanceId,
+      workflowId,
       expenseId,
       userId,
     });
@@ -57,16 +58,9 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
 
     const db = createDb(this.env.DB);
 
-    // Resume failed expenses before processing so the final transition is valid.
-    const shouldSkip = await step.do("idempotency-check", async () => {
-      const expense = await expenses.getExpenseForUser(db, expenseId, userId);
-      if (!expense) return true;
-      if (expense.status === "active" || expense.status === "needs_review") return true;
-      if (expense.status === "failed") {
-        await expenses.updateExpenseStatus(db, expenseId, "processing");
-      }
-      return false;
-    });
+    const shouldSkip = await step.do("idempotency-check", async () =>
+      !(await expenses.claimExpenseReceiptProcessing(db, expenseId, userId, workflowId)),
+    );
 
     if (shouldSkip) {
       logger.info("Workflow skipped by idempotency check");
@@ -74,9 +68,6 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
     }
 
     try {
-      // Expense is created in `processing` already (or transitioning back from
-      // failed/needs_review on reprocess). Ensure it's set if the caller
-      // bypassed that for any reason.
       this.notifyStatus(expenseId, {
         status: "processing",
         step: "mark-processing",
@@ -92,7 +83,9 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
         },
         async () => {
           const expense = await expenses.getExpenseForUser(db, expenseId, userId);
-          if (!expense) throw new Error(`Expense ${expenseId} not found`);
+          if (expense?.workflow_id !== workflowId || expense.status !== "processing") {
+            throw new NonRetryableError("Receipt processing is no longer owned by this workflow");
+          }
           if (!expense.file_key || !expense.file_type) {
             throw new Error(`Expense ${expenseId} has no attached receipt`);
           }
@@ -148,7 +141,9 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
         detail: "Normalizing data...",
       });
 
-      await step.do("persist-results", async () => {
+      const persisted = await step.do("persist-results", async () => {
+        const expense = await expenses.getExpenseForUser(db, expenseId, userId);
+        if (expense?.workflow_id !== workflowId || expense.status !== "processing") return false;
         await parse.createParsedExpense(db, {
           expenseId,
           ocrText,
@@ -162,16 +157,19 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
           suggestedCategory: normalized.suggestedCategory,
           rawResponse: JSON.stringify(extracted),
         });
+        return true;
       });
+      if (persisted === false) return;
       this.notifyStatus(expenseId, {
         status: "processing",
         step: "persist-results",
         detail: "Saving results...",
       });
 
-      await step.do("mark-needs-review", async () => {
-        await expenses.updateExpenseStatus(db, expenseId, "needs_review");
-      });
+      const completed = await step.do("mark-needs-review", async () =>
+        expenses.completeExpenseReceiptProcessing(db, expenseId, userId, workflowId, "needs_review"),
+      );
+      if (completed === false) return;
       this.notifyStatus(expenseId, {
         status: "needs_review",
         step: "complete",
@@ -185,9 +183,10 @@ export class ExpenseProcessingWorkflow extends WorkflowEntrypoint<
       logger.error("Workflow failed", { error });
       const userMessage =
         "We couldn't read this receipt. Try a clearer image or a PDF with selectable text, or enter it manually.";
-      await step.do("mark-failed", async () => {
-        await expenses.updateExpenseStatus(db, expenseId, "failed", userMessage);
-      });
+      const failed = await step.do("mark-failed", async () =>
+        expenses.completeExpenseReceiptProcessing(db, expenseId, userId, workflowId, "failed", userMessage),
+      );
+      if (failed === false) return;
       this.notifyStatus(expenseId, {
         status: "failed",
         step: "error",

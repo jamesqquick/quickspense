@@ -8,9 +8,9 @@ import type {
   ExpenseStatusUpdate,
   ExpenseWithParsedData,
 } from "@quickspense/domain";
-import { EXPENSE_PROGRESS_STEPS, EXPENSE_STEP_LABELS, PDF_RECEIPT_TYPE } from "@quickspense/domain";
+import { EXPENSE_PROGRESS_STEPS, EXPENSE_STEP_LABELS } from "@quickspense/domain";
 import { ExpenseDeleteConfirm } from "./ExpenseDeleteConfirm";
-import { PdfReceiptPreview } from "./PdfReceiptPreview";
+import { ReceiptPreview } from "./ReceiptPreview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,6 +39,10 @@ function parseCents(value: string): number | null {
   const num = parseFloat(value);
   if (isNaN(num)) return null;
   return Math.round(num * 100);
+}
+
+function withoutReceipt(expense: Expense): Expense {
+  return { ...expense, file_key: null, file_name: null, file_size: null, file_type: null };
 }
 
 type BadgeVariant = "muted" | "warning" | "info" | "success" | "destructive";
@@ -76,6 +80,8 @@ export function ExpenseReview({ expenseId }: Props) {
   const [usingWebSocket, setUsingWebSocket] = useState(false);
   const [pollGaveUp, setPollGaveUp] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const deletedReceiptKey = useRef<string | null>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
 
   // Editable fields
   const [merchant, setMerchant] = useState("");
@@ -115,7 +121,11 @@ export function ExpenseReview({ expenseId }: Props) {
       const res = await fetch(`/api/expenses/${expenseId}`);
       if (!res.ok) throw new Error("Failed to fetch");
       const data = (await res.json()) as ExpenseWithParsedData;
-      setExpense(data.expense);
+      setExpense(
+        deletedReceiptKey.current && data.expense.file_key === deletedReceiptKey.current
+          ? withoutReceipt(data.expense)
+          : data.expense,
+      );
       setParsed(data.parsed);
       populateFromExpense(data.expense, data.parsed);
     } catch {
@@ -370,12 +380,6 @@ export function ExpenseReview({ expenseId }: Props) {
   }
 
   const hasReceipt = !!expense.file_key;
-  const receiptUrl = `/api/expenses/${expenseId}/image`;
-  const downloadReceipt = (
-    <Button asChild variant="outline" className="h-11">
-      <a href={receiptUrl} download={expense.file_name ?? ""}>Download receipt</a>
-    </Button>
-  );
   const isProcessing = expense.status === "processing";
   const isNeedsReview = expense.status === "needs_review";
   const isActive = expense.status === "active";
@@ -398,27 +402,20 @@ export function ExpenseReview({ expenseId }: Props) {
       }
     >
       {hasReceipt && (
-        <div className="space-y-3">
-          {expense.file_type === PDF_RECEIPT_TYPE ? (
-            <PdfReceiptPreview
-              key={`${receiptUrl}:${expense.file_key}`}
-              url={receiptUrl}
-              downloadButton={downloadReceipt}
-            />
-          ) : (
-            <>
-              <div className="flex items-center">{downloadReceipt}</div>
-              <img
-                src={receiptUrl}
-                alt="Receipt"
-                className="w-full max-h-[60vh] lg:max-h-none object-contain rounded-2xl border border-white/10 bg-black/20"
-              />
-            </>
-          )}
-        </div>
+        <ReceiptPreview
+          key={`${expense.id}:${expense.file_key}`}
+          expense={expense}
+          onDeleted={() => {
+            deletedReceiptKey.current = expense.file_key;
+            setExpense((current) =>
+              current && current.file_key === deletedReceiptKey.current ? withoutReceipt(current) : current,
+            );
+            requestAnimationFrame(() => detailsRef.current?.focus());
+          }}
+        />
       )}
 
-      <div className="space-y-6">
+      <div ref={detailsRef} tabIndex={-1} aria-label="Expense details" className="space-y-6">
         {(expense.status !== "active" || expense.error_message) && (
           <div className="flex items-center gap-3 flex-wrap">
             {expense.status !== "active" && (

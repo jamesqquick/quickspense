@@ -169,15 +169,17 @@ export function createServer(env: Env, db: Database, userId: string): McpServer 
           console.error("MCP receipt workflow start failed:", expense.id, error);
           // Return the saved expense so the caller can retry it without uploading again.
           try {
-            await expenses.updateExpenseStatus(db, expense.id, "failed", RECEIPT_START_ERROR);
-            return toolResponse({ expenseId: expense.id, status: "failed", error: RECEIPT_START_ERROR });
+            const failed = await expenses.completeExpenseReceiptProcessing(
+              db, expense.id, userId, null, "failed", RECEIPT_START_ERROR,
+            );
+            if (failed) return toolResponse({ expenseId: expense.id, status: "failed", error: RECEIPT_START_ERROR });
           } catch (statusError) {
             console.error("MCP receipt status could not be updated:", expense.id, statusError);
-            return toolResponse({
-              expenseId: expense.id,
-              error: "Receipt saved, but processing could not be confirmed. Check the expense before retrying.",
-            });
           }
+          return toolResponse({
+            expenseId: expense.id,
+            error: "Receipt saved, but processing could not be confirmed. Check the expense before retrying.",
+          });
         }
 
         try {

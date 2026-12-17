@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 
 type Props = {
   url: string;
-  downloadButton: ReactNode;
+  receiptActions: ReactNode;
 };
 
-export function PdfReceiptPreview({ url, downloadButton }: Props) {
+export function PdfReceiptPreview({ url, receiptActions }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
@@ -91,15 +91,13 @@ export function PdfReceiptPreview({ url, downloadButton }: Props) {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {downloadButton}
-        {pdf && pdf.numPages > 1 && (
+      {pdf && pdf.numPages > 1 && (
+        <div className="flex justify-end">
           <div className="flex items-center gap-2">
             <Button
               type="button"
               variant="outline"
-              size="icon"
-              className="size-11"
+              size="icon-lg"
               aria-label="Previous page"
               disabled={pageNumber === 1}
               onClick={() => changePage(-1)}
@@ -112,8 +110,7 @@ export function PdfReceiptPreview({ url, downloadButton }: Props) {
             <Button
               type="button"
               variant="outline"
-              size="icon"
-              className="size-11"
+              size="icon-lg"
               aria-label="Next page"
               disabled={pageNumber === pdf.numPages}
               onClick={() => changePage(1)}
@@ -121,9 +118,10 @@ export function PdfReceiptPreview({ url, downloadButton }: Props) {
               <ChevronRight aria-hidden="true" />
             </Button>
           </div>
-        )}
-      </div>
-      <div className="grid">
+        </div>
+      )}
+      <div className="relative grid">
+        {receiptActions}
         <canvas
           ref={canvasRef}
           height={0}
@@ -137,7 +135,7 @@ export function PdfReceiptPreview({ url, downloadButton }: Props) {
         <p
           role="status"
           hidden={status === "ready"}
-          className="col-start-1 row-start-1 self-start rounded-2xl border border-white/10 bg-black/20 p-4 text-sm text-slate-300"
+          className="col-start-1 row-start-1 min-h-18 self-start rounded-2xl border border-white/10 bg-black/20 p-4 pr-32 text-sm text-slate-300"
         >
           {status === "loading"
             ? "Loading receipt preview…"

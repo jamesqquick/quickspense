@@ -1,5 +1,5 @@
 import { createMcpHandler } from "agents/mcp";
-import { createDb, createLogger, newRequestId, createAuth } from "@quickspense/domain";
+import { createDb, createLogger, newRequestId, createAuth, expenses } from "@quickspense/domain";
 import { z } from "zod";
 import { createServer } from "./mcp/server.js";
 import type { ExpenseStatusDO } from "./expense-status.js";
@@ -24,6 +24,9 @@ const workflowTriggerSchema = z.object({
 });
 
 export default {
+  async scheduled(_controller: ScheduledController, env: Env) {
+    await expenses.sweepExpenseReceiptDeletions(createDb(env.DB), env.BUCKET);
+  },
   async fetch(
     request: Request,
     env: Env,

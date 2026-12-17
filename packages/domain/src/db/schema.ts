@@ -235,6 +235,12 @@ export const expensesRelations = relations(expenses, ({ one, many }) => ({
   parsedExpenses: many(parsedExpenses),
 }));
 
+export const expenseReceiptDeletions = sqliteTable("expense_receipt_deletions", {
+  expense_id: text("expense_id").primaryKey(),
+  user_id: text("user_id").notNull(),
+  file_key: text("file_key").notNull(),
+});
+
 // ---------------------------------------------------------------------------
 // Parsed Expenses
 // ---------------------------------------------------------------------------
