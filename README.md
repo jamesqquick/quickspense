@@ -68,7 +68,7 @@ quickspense/
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) >= 18
+- [Node.js](https://nodejs.org/) 22.13+ on Node 22, or Node 24+ (recommended)
 - [pnpm](https://pnpm.io/) >= 9
 - [Wrangler](https://developers.cloudflare.com/workers/wrangler/) (installed as a dev dependency)
 

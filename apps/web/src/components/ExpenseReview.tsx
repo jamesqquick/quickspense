@@ -10,6 +10,7 @@ import type {
 } from "@quickspense/domain";
 import { EXPENSE_PROGRESS_STEPS, EXPENSE_STEP_LABELS, PDF_RECEIPT_TYPE } from "@quickspense/domain";
 import { ExpenseDeleteConfirm } from "./ExpenseDeleteConfirm";
+import { PdfReceiptPreview } from "./PdfReceiptPreview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FileText, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { getApiErrorMessage } from "@/lib/apiError";
 
 type Props = {
@@ -60,7 +61,7 @@ const STATUS_LABEL: Record<ExpenseStatus, string> = {
  * Unified expense detail view. Behavior depends on `expense.status`:
  *   - `processing`: live progress UI (WebSocket + polling fallback), read-only.
  *   - `needs_review`: editable parsed fields + Finalize button.
- *   - `active`: editable expense fields, image preview if attached.
+ *   - `active`: editable expense fields, receipt preview if attached.
  *   - `failed`: error message + Reprocess button + manual entry fallback.
  */
 export function ExpenseReview({ expenseId }: Props) {
@@ -394,17 +395,11 @@ export function ExpenseReview({ expenseId }: Props) {
       {hasReceipt && (
         <div>
           {expense.file_type === PDF_RECEIPT_TYPE ? (
-            <div className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
-              <p className="flex items-center gap-2 text-sm text-slate-300">
-                <FileText className="size-5 shrink-0" aria-hidden="true" />
-                <span className="break-all">{expense.file_name || "Receipt PDF"}</span>
-              </p>
-              <Button asChild variant="outline">
-                <a href={receiptUrl} download={expense.file_name || "receipt.pdf"}>
-                  Download receipt PDF
-                </a>
-              </Button>
-            </div>
+            <PdfReceiptPreview
+              key={`${receiptUrl}:${expense.file_key}`}
+              url={receiptUrl}
+              fileName={expense.file_name || "receipt.pdf"}
+            />
           ) : (
             <img
               src={receiptUrl}
