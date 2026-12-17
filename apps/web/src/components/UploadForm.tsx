@@ -1,26 +1,15 @@
 import { useState, useRef, useCallback } from "react";
 import { toast } from "sonner";
+import { getReceiptFileError, RECEIPT_FILE_ACCEPT, RECEIPT_FORMATS } from "@quickspense/domain";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Camera, Upload, X } from "lucide-react";
+import { Camera, FileText, Upload, X } from "lucide-react";
 import {
   UploadProcessingOverlay,
   type FileItem,
 } from "./UploadProcessingOverlay";
 
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const MAX_FILE_COUNT = 10;
-
-function validateFile(f: File): string | null {
-  if (!ALLOWED_TYPES.includes(f.type)) {
-    return "File must be JPEG, PNG, or WEBP";
-  }
-  if (f.size > MAX_FILE_SIZE) {
-    return "File must be under 10MB";
-  }
-  return null;
-}
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -55,15 +44,15 @@ export function UploadForm() {
             rejections.push(`${f.name}: batch limit of ${MAX_FILE_COUNT} reached`);
             continue;
           }
-          const validationError = validateFile(f);
+          const validationError = getReceiptFileError(f);
           if (validationError) {
             rejections.push(`${f.name}: ${validationError}`);
             continue;
           }
           accepted.push({
-            id: `${f.name}-${f.size}-${f.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
+            id: crypto.randomUUID(),
             file: f,
-            preview: URL.createObjectURL(f),
+            preview: f.type.startsWith("image/") ? URL.createObjectURL(f) : null,
             status: "pending",
           });
         }
@@ -94,7 +83,7 @@ export function UploadForm() {
       if (overlayOpen) return;
       setItems((prev) => {
         const target = prev.find((i) => i.id === id);
-        if (target) URL.revokeObjectURL(target.preview);
+        if (target?.preview) URL.revokeObjectURL(target.preview);
         return prev.filter((i) => i.id !== id);
       });
     },
@@ -180,18 +169,18 @@ export function UploadForm() {
           {items.length >= MAX_FILE_COUNT
             ? `Maximum ${MAX_FILE_COUNT} files reached`
             : <>
-                <span className="hidden sm:inline">Drop receipt images here or click to select</span>
-                <span className="sm:hidden">Tap to select from gallery</span>
+                <span className="hidden sm:inline">Drop receipts here or click to select</span>
+                <span className="sm:hidden">Tap to select receipts</span>
               </>}
         </p>
         <p className="text-sm text-slate-500 mt-1">
-          JPEG, PNG, or WEBP up to 10MB &middot; Up to {MAX_FILE_COUNT} files per batch
+          {RECEIPT_FORMATS} up to 10 MiB &middot; Up to {MAX_FILE_COUNT} files per batch
         </p>
         <input
           ref={inputRef}
           type="file"
           multiple
-          accept="image/jpeg,image/png,image/webp"
+          accept={RECEIPT_FILE_ACCEPT}
           className="hidden"
           disabled={overlayOpen}
           onChange={(e) => {
@@ -216,11 +205,17 @@ export function UploadForm() {
           {items.map((item) => (
             <li key={item.id}>
               <Card className="rounded-xl p-3 flex items-center gap-3">
-                <img
-                  src={item.preview}
-                  alt=""
-                  className="w-12 h-12 rounded-lg object-cover bg-black/20 flex-shrink-0"
-                />
+                {item.preview ? (
+                  <img
+                    src={item.preview}
+                    alt=""
+                    className="w-12 h-12 rounded-lg object-cover bg-black/20 flex-shrink-0"
+                  />
+                ) : (
+                  <div className="grid size-12 shrink-0 place-items-center rounded-lg bg-black/20">
+                    <FileText className="size-6 text-slate-400" aria-hidden="true" />
+                  </div>
+                )}
                 <div className="flex-1 min-w-0">
                   <p className="text-sm text-slate-200 truncate">
                     {item.file.name}

@@ -2,20 +2,22 @@
 
 AI-powered receipt scanning and expense tracking, built entirely on Cloudflare's Developer Platform.
 
-Create expenses manually or by uploading a receipt photo. The AI extracts the merchant, amount, date, and category in seconds; you review and finalize. No external APIs, no third-party infrastructure -- everything runs on Cloudflare.
+Create expenses manually or by uploading a receipt PDF or photo. Quickspense extracts the merchant, amount, date, and category for you to review and finalize.
 
 ## How It Works
 
 Two ways to add an expense:
 
-- **Manual** -- enter the details yourself; optionally attach a receipt image for your records.
-- **From a receipt image** -- upload a photo (JPEG, PNG, or WEBP). AI parses it into a `needs_review` expense, you confirm the fields, and it becomes `active`.
+- **Manual:** Enter the details and optionally attach a receipt.
+- **From a receipt:** Upload a JPEG, PNG, WebP, or PDF up to 10 MiB. Quickspense extracts the details and puts the expense in `needs_review`. Confirm the fields to make it `active`.
+
+PDF extraction requires selectable text and supports up to 25 pages. For image-only scans, upload an image of the receipt or attach the PDF to a manual expense.
 
 A single `expenses` concept covers both flows. Status lifecycle: `processing` → `needs_review` → `active` for image uploads, or straight to `active` for manual entries. `failed` if AI parsing errors -- you can reprocess or fill it in by hand.
 
 ## Features
 
-- **AI Receipt Processing** -- Two-stage pipeline: vision model reads the receipt, language model extracts structured data
+- **AI Receipt Processing** -- Reads PDF text or runs OCR on images, then extracts structured expense fields
 - **Human-in-the-Loop Review** -- Edit any field, see confidence scores, reprocess if needed
 - **Expense Tracking** -- Organize with custom categories, filter by date/category, dashboard with spending breakdowns
 - **CSV Export** -- Export expenses with any combination of filters
@@ -305,7 +307,9 @@ Quickspense includes a full MCP server that exposes tools and resources for AI a
 2. Create an API token
 3. Configure your MCP client with the worker URL and bearer token
 
-The MCP server provides expense and category management tools (`list_expenses`, `get_expense`, `create_expense`, `update_expense`, `update_expense_parsed_fields`, `finalize_expense`, `reprocess_expense`, `list_categories`, `create_category`) and 3 resources (expense detail, expense OCR text, dashboard summary).
+The MCP server provides expense and category management tools (`list_expenses`, `get_expense`, `create_expense`, `upload_receipt`, `update_expense`, `update_expense_parsed_fields`, `finalize_expense`, `reprocess_expense`, `list_categories`, `create_category`) and 3 resources (expense detail, receipt text, dashboard summary).
+
+Call `upload_receipt` with `filename`, `mimeType`, and `base64` file bytes. Use `application/pdf`, `image/jpeg`, `image/png`, or `image/webp`, with standard base64 and no data URL prefix. The decoded file limit is 10 MiB. Pass the returned `expenseId` to `get_expense` to check processing status and read the extracted fields.
 
 ## License
 

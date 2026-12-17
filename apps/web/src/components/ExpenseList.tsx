@@ -338,7 +338,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
                       {exp.file_key && (
                         <ImageIcon
                           className="size-3.5 text-slate-500"
-                          aria-label="Has attached image"
+                          aria-label="Has attached receipt"
                         />
                       )}
                     </div>

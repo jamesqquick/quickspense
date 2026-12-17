@@ -227,14 +227,14 @@ if (Astro.locals.user) {
             <div>
               <div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-500/20 text-primary-400 font-bold text-lg mb-4">1</div>
               <h3 class="text-2xl font-bold text-white mb-3">Upload a receipt photo</h3>
-              <p class="text-slate-400 leading-relaxed">Drag and drop a receipt image or snap a photo. Supports JPEG, PNG, and WEBP formats up to 10MB. Your file is stored securely in Cloudflare R2 with zero egress fees.</p>
+              <p class="text-slate-400 leading-relaxed">Upload a receipt PDF or snap a photo. Supports JPEG, PNG, WebP, and PDF files up to 10 MiB. Your file is stored in Cloudflare R2.</p>
             </div>
             <div class="glass rounded-2xl p-6">
               <div class="border-2 border-dashed border-primary-500/30 rounded-xl p-8 text-center">
                 <svg class="w-12 h-12 text-primary-400/60 mx-auto mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                 </svg>
-                <p class="text-sm text-slate-300 font-medium">Drop a receipt image here</p>
+                <p class="text-sm text-slate-300 font-medium">Drop a receipt here</p>
                 <p class="text-xs text-slate-500 mt-1">JPEG, PNG, or WEBP up to 10MB</p>
               </div>
             </div>
@@ -288,7 +288,7 @@ if (Astro.locals.user) {
             <div>
               <div class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-green-500/20 text-green-400 font-bold text-lg mb-4">3</div>
               <h3 class="text-2xl font-bold text-white mb-3">Review, edit, and finalize</h3>
-              <p class="text-slate-400 leading-relaxed">Check the AI's work. Edit any field that needs correcting and click finalize to create the expense record. The receipt image stays linked for your records.</p>
+              <p class="text-slate-400 leading-relaxed">Check the AI's work. Edit any field that needs correcting and click finalize to create the expense record. The original receipt stays linked for your records.</p>
             </div>
             <div class="glass rounded-2xl p-6">
               <div class="flex items-center gap-2 mb-4">
@@ -367,7 +367,7 @@ if (Astro.locals.user) {
               </svg>
             </div>
             <h3 class="text-lg font-semibold text-white mb-1">R2</h3>
-            <p class="text-sm text-slate-400">Object storage for receipt images with zero egress fees. Your receipts stay cheap to serve.</p>
+            <p class="text-sm text-slate-400">Object storage for receipt files with zero egress fees.</p>
           </a>
 
           <!-- Workers AI -->

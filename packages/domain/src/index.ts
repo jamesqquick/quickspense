@@ -1,6 +1,7 @@
 export * from "./types.js";
 export * from "./invoice-currency.js";
 export * from "./expense-status.js";
+export * from "./receipt-file.js";
 export * from "./schema.js";
 export * from "./errors.js";
 export * from "./logger.js";

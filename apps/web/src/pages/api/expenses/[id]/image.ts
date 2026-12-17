@@ -1,16 +1,17 @@
 import type { APIRoute } from "astro";
-import { expenses, createDb } from "@quickspense/domain";
+import { expenses, createDb, PDF_RECEIPT_TYPE } from "@quickspense/domain";
 
 /**
- * Serve an expense's attached image from R2.
+ * Serve an expense's receipt from R2.
  *
  * Authz is enforced via the session cookie: only the owning user can fetch.
  * ETag-based revalidation and a 1-hour private cache keep repeat loads cheap.
  *
- * Returns 404 if the expense has no attached image.
+ * The existing URL serves images inline and PDFs as downloads.
  */
 export const GET: APIRoute = async ({ params, locals, request }) => {
-  const user = locals.user!;
+  const user = locals.user;
+  if (!user) return new Response("Unauthorized", { status: 401 });
   const db = createDb(locals.runtime.env.DB);
   const bucket = locals.runtime.env.BUCKET;
   const expenseId = params.id!;
@@ -26,13 +27,15 @@ export const GET: APIRoute = async ({ params, locals, request }) => {
   }
 
   const etag = `"${head.httpEtag.replace(/"/g, "")}"`;
+  const isPdf = expense.file_type === PDF_RECEIPT_TYPE;
+  const cacheControl = isPdf ? "private, no-store" : "private, max-age=3600, must-revalidate";
   const ifNoneMatch = request.headers.get("If-None-Match");
   if (ifNoneMatch && ifNoneMatch === etag) {
     return new Response(null, {
       status: 304,
       headers: {
         ETag: etag,
-        "Cache-Control": "private, max-age=3600, must-revalidate",
+        "Cache-Control": cacheControl,
       },
     });
   }
@@ -45,7 +48,9 @@ export const GET: APIRoute = async ({ params, locals, request }) => {
   return new Response(object.body, {
     headers: {
       "Content-Type": expense.file_type,
-      "Cache-Control": "private, max-age=3600, must-revalidate",
+      "Cache-Control": cacheControl,
+      "X-Content-Type-Options": "nosniff",
+      ...(isPdf ? { "Content-Disposition": "attachment" } : {}),
       ETag: etag,
     },
   });
