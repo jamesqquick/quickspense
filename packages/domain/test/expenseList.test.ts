@@ -20,6 +20,7 @@ it("totals confirmed expenses per currency across the inclusive range", async ()
   ]);
   const startDate = "2026-12-10";
   const endDate = "2026-12-15";
+  const active = { status: "active" as const };
   const startExpense = await expenses.createManualExpense(db, {
     userId, merchant: "Start", date: startDate, amount: 500, currency: "usd",
   });
@@ -37,20 +38,20 @@ it("totals confirmed expenses per currency across the inclusive range", async ()
     { id: "overview-other-expense", user_id: otherUserId, status: "active", expense_date: startDate, amount: 2000 },
   ]);
 
-  expect(await expenses.getExpenseOverview(db, userId, { startDate, endDate })).toEqual({
+  expect(await expenses.getExpenseOverview(db, userId, { ...active, startDate, endDate })).toEqual({
     count: 22,
     totals: [{ currency: "EUR", amount: 750 }, { currency: "USD", amount: 2500 }],
   });
-  expect((await expenses.getExpenseOverview(db, userId, { startDate })).count).toBe(23);
-  expect((await expenses.getExpenseOverview(db, userId, { endDate })).count).toBe(23);
-  expect((await expenses.getExpenseOverview(db, userId)).count).toBe(24);
+  expect((await expenses.getExpenseOverview(db, userId, { ...active, startDate })).count).toBe(23);
+  expect((await expenses.getExpenseOverview(db, userId, { ...active, endDate })).count).toBe(23);
+  expect((await expenses.getExpenseOverview(db, userId, active)).count).toBe(24);
   expect(await expenses.getExpenseOverview(db, userId, { startDate: "2027-01-01" })).toEqual({
     count: 0,
     totals: [],
   });
 
   await expenses.deleteExpense(db, startExpense.id, userId);
-  expect(await expenses.getExpenseOverview(db, userId, { startDate, endDate })).toEqual({
+  expect(await expenses.getExpenseOverview(db, userId, { ...active, startDate, endDate })).toEqual({
     count: 21,
     totals: [{ currency: "EUR", amount: 750 }, { currency: "USD", amount: 2000 }],
   });
@@ -118,6 +119,15 @@ it("lists and filters review drafts without duplicating rows or replacing confir
   expect(await expenses.listExpenses(db, "owner", filtered)).toMatchObject({
     total: 1, items: [{ id: receipt.id }],
   });
+  expect(await expenses.getExpenseOverview(db, "owner", filtered)).toEqual({
+    count: 1, totals: [{ currency: "CAD", amount: 0 }],
+  });
+  expect(await expenses.getExpenseOverview(db, "owner", { status: "needs_review" })).toEqual({
+    count: 4, totals: [{ currency: "CAD", amount: 0 }, { currency: "EUR", amount: 1250 }],
+  });
+  expect(await expenses.getExpenseOverview(db, "owner", { status: "processing" })).toEqual({
+    count: 1, totals: [],
+  });
   expect(await expenses.listExpenses(db, "owner", { ...filtered, limit: 1, offset: 1 }))
     .toMatchObject({ total: 1, items: [] });
   expect((await expenses.listExpenses(db, "owner", { ...opts, search: "Old Store" })).total).toBe(0);
@@ -133,4 +143,8 @@ it("lists and filters review drafts without duplicating rows or replacing confir
     total: 1,
     items: [{ id: receipt.id, status: "active", merchant: "Confirmed Store", currency: "CAD", draft: null }],
   });
+  expect(await expenses.getExpenseOverview(db, "owner", { categoryId: "supplies", search: "Confirmed" }))
+    .toEqual({ count: 1, totals: [{ currency: "CAD", amount: 500 }] });
+  expect(await expenses.getExpenseOverview(db, "owner", { categoryId: "supplies", search: "Costco" }))
+    .toEqual({ count: 0, totals: [] });
 });

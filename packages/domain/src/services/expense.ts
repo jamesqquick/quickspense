@@ -168,22 +168,21 @@ export async function createManualExpense(
   };
 }
 
-export async function listExpenses(
+type ExpenseListFilters = {
+  status?: ExpenseStatus;
+  startDate?: string;
+  endDate?: string;
+  categoryId?: string;
+  search?: string;
+};
+
+function expenseListScope(
   db: Database,
   userId: string,
-  opts: {
-    status?: ExpenseStatus;
-    startDate?: string;
-    endDate?: string;
-    categoryId?: string;
-    search?: string;
-    limit?: number;
-    offset?: number;
-    includeDraftPreview?: boolean;
-  } = {},
-): Promise<PaginatedResult<ExpenseListItem>> {
-  const { status, startDate, endDate, categoryId, search, limit = 20, offset = 0 } = opts;
-  const includeDraft = opts.includeDraftPreview && (!status || status === "needs_review");
+  { status, startDate, endDate, categoryId, search }: ExpenseListFilters,
+  includeDraftPreview: boolean,
+) {
+  const includeDraft = includeDraftPreview && (!status || status === "needs_review");
   const isDraft = eq(expenses.status, "needs_review");
   const date = includeDraft
     ? sql`case when ${isDraft} then ${parsedExpenses.purchase_date} else ${expenses.expense_date} end`
@@ -204,17 +203,35 @@ export async function listExpenses(
     );
   }
 
-  const where = and(...conditions);
-
-  const order = [desc(expenses.updated_at), desc(expenses.created_at), desc(expenses.id)];
-  if (includeDraft) {
-    const latestDraftId = db
+  const latestDraftId = includeDraft
+    ? db
       .select({ id: parsedExpenses.id })
       .from(parsedExpenses)
       .where(eq(parsedExpenses.expense_id, expenses.id))
       .orderBy(...latestParsedExpenseOrder)
-      .limit(1);
-    const join = and(isDraft, eq(parsedExpenses.id, latestDraftId));
+      .limit(1)
+    : null;
+
+  return {
+    where: and(...conditions),
+    draftJoin: latestDraftId ? and(isDraft, eq(parsedExpenses.id, latestDraftId)) : undefined,
+    isDraft,
+  };
+}
+
+export async function listExpenses(
+  db: Database,
+  userId: string,
+  opts: ExpenseListFilters & {
+    limit?: number;
+    offset?: number;
+    includeDraftPreview?: boolean;
+  } = {},
+): Promise<PaginatedResult<ExpenseListItem>> {
+  const { startDate, endDate, search, limit = 20, offset = 0, includeDraftPreview = false } = opts;
+  const { where, draftJoin } = expenseListScope(db, userId, opts, includeDraftPreview);
+  const order = [desc(expenses.updated_at), desc(expenses.created_at), desc(expenses.id)];
+  if (draftJoin) {
     const countQuery = db.select({ total: count() }).from(expenses);
     const [rows, [{ total }]] = await db.batch([
       db.select({
@@ -230,12 +247,12 @@ export async function listExpenses(
         },
       })
         .from(expenses)
-        .leftJoin(parsedExpenses, join)
+        .leftJoin(parsedExpenses, draftJoin)
         .where(where)
         .orderBy(...order)
         .limit(limit)
         .offset(offset),
-      (search || startDate || endDate ? countQuery.leftJoin(parsedExpenses, join) : countQuery)
+      (search || startDate || endDate ? countQuery.leftJoin(parsedExpenses, draftJoin) : countQuery)
         .where(where),
     ]);
     const items = rows.map(({ draft, ...row }): ExpenseListItem => {
@@ -431,41 +448,34 @@ export async function countExpensesByStatus(
   return counts;
 }
 
-type ExpenseDateRange = { startDate?: string; endDate?: string };
-
-function confirmedExpenseConditions(
-  userId: string,
-  { startDate, endDate }: ExpenseDateRange,
-) {
-  const conditions: SQL[] = [
-    eq(expenses.user_id, userId),
-    eq(expenses.status, "active"),
-  ];
-  if (startDate) conditions.push(gte(expenses.expense_date, startDate));
-  if (endDate) conditions.push(lte(expenses.expense_date, endDate));
-  return and(...conditions);
-}
-
 export async function getExpenseOverview(
   db: Database,
   userId: string,
-  range: ExpenseDateRange = {},
+  filters: ExpenseListFilters = {},
 ): Promise<ExpenseOverview> {
-  const currency = sql<string>`UPPER(${expenses.currency})`;
-  const rows = await db
+  const { where, draftJoin, isDraft } = expenseListScope(db, userId, filters, true);
+  const displayedAmount = draftJoin
+    ? sql`CASE WHEN ${isDraft} THEN ${parsedExpenses.total_amount} ELSE ${expenses.amount} END`
+    : expenses.amount;
+  const displayedCurrency = draftJoin
+    ? sql`CASE WHEN ${isDraft} THEN ${parsedExpenses.currency} ELSE ${expenses.currency} END`
+    : expenses.currency;
+  const currency = sql<string | null>`NULLIF(UPPER(TRIM(${displayedCurrency})), '')`;
+  const query = db
     .select({
       currency,
-      amount: sql<number>`COALESCE(SUM(${expenses.amount}), 0)`,
+      amount: sql<number | null>`SUM(${displayedAmount})`,
       count: count(),
     })
-    .from(expenses)
-    .where(confirmedExpenseConditions(userId, range))
+    .from(expenses);
+  const rows = await (draftJoin ? query.leftJoin(parsedExpenses, draftJoin) : query)
+    .where(where)
     .groupBy(currency)
     .orderBy(currency);
 
   return {
     count: rows.reduce((total, row) => total + row.count, 0),
-    totals: rows.map(({ currency, amount }) => ({ currency, amount })),
+    totals: rows.flatMap(({ currency, amount }) => amount === null ? [] : [{ currency, amount }]),
   };
 }
 
@@ -476,9 +486,9 @@ export async function getExpenseOverview(
 export async function getExpenseSummary(
   db: Database,
   userId: string,
-  range: ExpenseDateRange = {},
+  range: Pick<ExpenseListFilters, "startDate" | "endDate"> = {},
 ): Promise<ExpenseSummary> {
-  const where = confirmedExpenseConditions(userId, range);
+  const { where } = expenseListScope(db, userId, { ...range, status: "active" }, false);
 
   const [totals] = await db
     .select({

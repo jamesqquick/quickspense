@@ -89,6 +89,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
     debounceRef.current = setTimeout(() => {
       setOffset(0);
       setDebouncedSearch(value);
+      setOverviewRevision((revision) => revision + 1);
     }, 300);
   }, []);
 
@@ -137,8 +138,11 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
       let overview: ExpenseOverview | null = null;
       try {
         const { data } = await actions.expense.overview({
+          status: status || undefined,
           startDate: startDate || undefined,
           endDate: endDate || undefined,
+          categoryId: categoryId || undefined,
+          search: debouncedSearch || undefined,
         });
         overview = data ?? null;
       } catch {
@@ -149,7 +153,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
 
     void loadOverview();
     return () => { ignore = true; };
-  }, [startDate, endDate, overviewRevision]);
+  }, [status, startDate, endDate, categoryId, debouncedSearch, overviewRevision]);
 
   const fetchCategories = async () => {
     try {
@@ -214,8 +218,11 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
           <div>
             <h2 id="expense-overview-heading" className="text-lg font-semibold text-white">Overview</h2>
             <p className="text-sm text-slate-400">
-              Confirmed expenses · {overviewRange}
+              {status ? STATUS_LABELS[status] : "All"} expenses · {overviewRange}
             </p>
+            {(!status || status === "needs_review") && (
+              <p className="text-sm text-slate-400">Totals may include draft receipt amounts.</p>
+            )}
           </div>
           <div aria-live="polite" aria-busy={overviewLoading}>
             {overviewLoading ? (
@@ -223,13 +230,15 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
             ) : overview ? (
               <dl className="flex flex-wrap gap-x-8 gap-y-3">
                 <div>
-                  <dt className="text-sm text-slate-400">Total spent</dt>
+                  <dt className="text-sm text-slate-400">Total amount</dt>
                   <dd className="text-xl font-semibold tabular-nums text-white">
                     {overview.totals.length > 0
                       ? overview.totals.map(({ currency, amount }) => (
-                          <span key={currency} className="block">{formatCents(amount)} {currency}</span>
+                          <span key={currency ?? ""} className="block">
+                            {formatCents(amount)} {currency ?? "Currency unknown"}
+                          </span>
                         ))
-                      : "0.00"}
+                      : overview.count > 0 ? "No amounts available" : "0.00"}
                   </dd>
                 </div>
                 <div>
@@ -257,6 +266,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
             onClick={() => {
               setStatus(tab.value);
               setOffset(0);
+              setOverviewRevision((revision) => revision + 1);
             }}
             className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors duration-200 cursor-pointer ${
               status === tab.value
@@ -324,6 +334,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
             onValueChange={(v) => {
               setCategoryId(v === "__all__" ? "" : v);
               setOffset(0);
+              setOverviewRevision((revision) => revision + 1);
             }}
           >
             <SelectTrigger>

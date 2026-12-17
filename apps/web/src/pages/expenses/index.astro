@@ -28,7 +28,7 @@ const initialStatus: "" | ExpenseStatus =
 const db = createDb(Astro.locals.runtime.env.DB);
 const [initialStatusCounts, initialOverview] = await Promise.all([
   expenses.countExpensesByStatus(db, user.id),
-  expenses.getExpenseOverview(db, user.id).catch((error) => {
+  expenses.getExpenseOverview(db, user.id, { status: initialStatus || undefined }).catch((error) => {
     Astro.locals.logger.error("Expense overview failed", { error });
     return null;
   }),

@@ -256,7 +256,7 @@ export type PaginatedResult<T> = {
 
 export type ExpenseOverview = {
   count: number;
-  totals: Array<{ currency: string; amount: number }>;
+  totals: Array<{ currency: string | null; amount: number }>;
 };
 
 export type ExpenseSummary = {

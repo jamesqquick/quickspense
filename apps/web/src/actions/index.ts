@@ -5,7 +5,7 @@ import {
   createDb,
   DomainError,
   createManualInvoiceSchema,
-  expenseDateRangeSchema,
+  expenseFiltersSchema,
   expenses,
   invoices,
   payInvoiceSchema,
@@ -43,17 +43,17 @@ export const server = {
   expense: {
     overview: defineAction({
       input: z.unknown().transform((input, ctx) => {
-        const parsed = expenseDateRangeSchema.safeParse(input);
+        const parsed = expenseFiltersSchema.safeParse(input);
         if (parsed.success) return parsed.data;
         ctx.addIssue({ code: "custom", message: parsed.error.issues[0].message });
         return z.NEVER;
       }),
-      handler: async (range, { locals }) => {
+      handler: async (filters, { locals }) => {
         if (!locals.user) throw new ActionError({ code: "UNAUTHORIZED" });
 
         try {
           const db = createDb(locals.runtime.env.DB);
-          return await expenses.getExpenseOverview(db, locals.user.id, range);
+          return await expenses.getExpenseOverview(db, locals.user.id, filters);
         } catch (error) {
           locals.logger.error("Expense overview failed", { error });
           throw new ActionError({
