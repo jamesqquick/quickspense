@@ -16,7 +16,7 @@ export const GET: APIRoute = async (context) => {
     return new Response("Expected WebSocket upgrade", { status: 426 });
   }
 
-  const worker = context.locals.runtime.env.WORKER;
+  const worker = context.locals.cloudflare.env.WORKER;
   const workerUrl = `https://worker/ws/expense/${id}`;
 
   return worker.fetch(workerUrl, context.request);

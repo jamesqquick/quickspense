@@ -1,5 +1,5 @@
 import { ActionError, defineAction, isActionError } from "astro:actions";
-import { z } from "astro:schema";
+import { z } from "astro/zod";
 import {
   ConflictError,
   createDb,
@@ -76,7 +76,7 @@ export const server = {
         }
         try {
           const invoice = await invoices.createManualInvoice(
-            createDb(locals.runtime.env.DB),
+            createDb(locals.cloudflare.env.DB),
             { ...fields, userId: locals.user.id },
           );
           return { id: invoice.id };
@@ -92,7 +92,7 @@ export const server = {
     updateManual: defineAction({
       accept: "json",
       input: z.object({
-        id: z.string().uuid(),
+        id: z.uuid(),
         expectedUpdatedAt: z.string().min(1),
         fields: z.unknown().transform((input, ctx) => {
           const parsed = updateManualInvoiceSchema.safeParse(input);
@@ -108,7 +108,7 @@ export const server = {
 
         try {
           return await invoices.updateManualInvoice(
-            createDb(locals.runtime.env.DB),
+            createDb(locals.cloudflare.env.DB),
             id,
             locals.user.id,
             fields,
@@ -131,11 +131,11 @@ export const server = {
     }),
     delete: defineAction({
       accept: "json",
-      input: z.object({ id: z.string().uuid() }).strict(),
+      input: z.object({ id: z.uuid() }).strict(),
       handler: async ({ id }, { locals }) => {
         if (!locals.user) throw new ActionError({ code: "UNAUTHORIZED", message: "You must be logged in." });
         try {
-          const env = locals.runtime.env;
+          const env = locals.cloudflare.env;
           await deleteInvoice(createDb(env.DB), id, locals.user.id, env);
         } catch (error) {
           if (error instanceof DomainError && error.statusCode === 404) {
@@ -151,7 +151,7 @@ export const server = {
     }),
     duplicate: defineAction({
       accept: "json",
-      input: z.object({ id: z.string().uuid() }).strict(),
+      input: z.object({ id: z.uuid() }).strict(),
       handler: async ({ id }, { locals }) => {
         if (!locals.user) {
           throw new ActionError({
@@ -162,7 +162,7 @@ export const server = {
 
         try {
           const invoice = await invoices.duplicateInvoice(
-            createDb(locals.runtime.env.DB),
+            createDb(locals.cloudflare.env.DB),
             id,
             locals.user.id,
           );
@@ -184,11 +184,11 @@ export const server = {
     }),
     void: defineAction({
       accept: "json",
-      input: z.object({ id: z.string().uuid() }).strict(),
+      input: z.object({ id: z.uuid() }).strict(),
       handler: async ({ id }, { locals }) => {
         if (!locals.user) throw new ActionError({ code: "UNAUTHORIZED", message: "You must be logged in." });
         try {
-          const invoice = await voidInvoice(createDb(locals.runtime.env.DB), id, locals.user.id, locals.runtime.env);
+          const invoice = await voidInvoice(createDb(locals.cloudflare.env.DB), id, locals.user.id, locals.cloudflare.env);
           return { status: invoice.status };
         } catch (error) {
           if (error instanceof DomainError && error.statusCode === 404) throw new ActionError({ code: "NOT_FOUND", message: "Invoice not found." });
@@ -203,7 +203,7 @@ export const server = {
       input: z.custom<PayInvoiceInput>((input) => payInvoiceSchema.safeParse(input).success, "Invalid invoice payment link"),
       handler: async (input, { locals }) => {
         try {
-          return await payInvoice(createDb(locals.runtime.env.DB), input, locals.runtime.env);
+          return await payInvoice(createDb(locals.cloudflare.env.DB), input, locals.cloudflare.env);
         } catch (error) {
           if (error instanceof DomainError && error.statusCode === 404) {
             throw new ActionError({ code: "NOT_FOUND", message: "Invoice not found." });
@@ -222,12 +222,12 @@ export const server = {
   },
   stripe: {
     refreshStatus: defineAction({
-      input: z.object({ connectionId: z.string().uuid() }).strict(),
+      input: z.object({ connectionId: z.uuid() }).strict(),
       handler: async ({ connectionId }, { locals }) => {
         if (!locals.user) {
           throw new ActionError({ code: "UNAUTHORIZED", message: "You must be logged in." });
         }
-        const env = locals.runtime.env;
+        const env = locals.cloudflare.env;
         const db = createDb(env.DB);
         const changed = () => new ActionError({
           code: "CONFLICT", message: "Stripe connection changed. Reload Settings and try again.",
@@ -298,7 +298,7 @@ export const server = {
           });
         }
 
-        const env = context.locals.runtime.env;
+        const env = context.locals.cloudflare.env;
         const db = createDb(env.DB);
 
         try {
@@ -567,7 +567,7 @@ export const server = {
       },
     }),
     disconnect: defineAction({
-      input: z.object({ connectionId: z.string().uuid() }).strict(),
+      input: z.object({ connectionId: z.uuid() }).strict(),
       handler: async ({ connectionId }, context) => {
         const user = context.locals.user;
         if (!user) {
@@ -577,7 +577,7 @@ export const server = {
           });
         }
 
-        const env = context.locals.runtime.env;
+        const env = context.locals.cloudflare.env;
         if (!env.STRIPE_CONNECT_CLIENT_ID || !env.STRIPE_SECRET_KEY) {
           throw new ActionError({
             code: "INTERNAL_SERVER_ERROR",

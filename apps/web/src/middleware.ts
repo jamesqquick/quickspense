@@ -1,4 +1,5 @@
 import { defineMiddleware } from "astro:middleware";
+import { env as workerEnv } from "cloudflare:workers";
 import { createAuth, createDb, createLogger, newRequestId } from "@quickspense/domain";
 
 const PUBLIC_PATHS = [
@@ -38,13 +39,23 @@ export const onRequest = defineMiddleware(async (context, next) => {
     method: context.request.method,
   });
 
-  const env = context.locals.runtime.env;
-  const db = createDb(env.DB);
+  const env = workerEnv as QuickspenseWebEnv;
+  context.locals.cloudflare = { env };
   // BETTER_AUTH_URL must be set per-environment:
   //   - .dev.vars: http://localhost:4321
-  //   - wrangler.jsonc / secrets: https://quickspense.com
+  //   - cloudflare.config.ts: the production or branch Preview origin
   // Falls back to request origin if unset.
   const baseURL = env.BETTER_AUTH_URL || context.url.origin;
+  if (
+    env.ENVIRONMENT === "preview" &&
+    context.request.method === "GET" &&
+    (pathname === "/login" || pathname === "/register") &&
+    context.url.origin !== baseURL
+  ) {
+    return context.redirect(`${baseURL}${pathname}${context.url.search}`);
+  }
+
+  const db = createDb(env.DB);
 
   // Build the email sender from the Cloudflare EMAIL binding (if available).
   // Under `astro dev` the EMAIL binding is undefined; password reset emails

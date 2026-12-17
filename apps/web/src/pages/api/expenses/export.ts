@@ -19,7 +19,7 @@ function csvField(value: string | number | null | undefined): string {
  */
 export const GET: APIRoute = async ({ locals, url }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
 
   const params = listExpensesSchema.safeParse({
     startDate: url.searchParams.get("startDate") || undefined,

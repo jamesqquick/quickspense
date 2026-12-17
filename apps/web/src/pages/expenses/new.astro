@@ -7,7 +7,7 @@ if (!Astro.locals.user) {
   return Astro.redirect("/login");
 }
 const receiptCategories = await categories.listCategories(
-  createDb(Astro.locals.runtime.env.DB),
+  createDb(Astro.locals.cloudflare.env.DB),
   Astro.locals.user.id,
 );
 ---

@@ -14,17 +14,15 @@ type SendEmail = {
   }): Promise<{ messageId: string }>;
 };
 
-type Runtime = import("@astrojs/cloudflare").Runtime<{
+type QuickspenseWebEnv = {
   DB: D1Database;
   BUCKET: R2Bucket;
   WORKER: Fetcher;
   /**
    * Cloudflare Browser Rendering binding. Used by `@cloudflare/puppeteer`
-   * to launch a headless browser for PDF generation. Not proxied by
-   * `getPlatformProxy` so it is undefined under `astro dev`; PDF endpoints
-   * gate on `import.meta.env.DEV` and return an HTML preview instead.
+   * to launch a headless browser for PDF generation outside local development.
    */
-  BROWSER: Fetcher;
+  BROWSER: Parameters<typeof import("@cloudflare/puppeteer").launch>[0];
   EMAIL: SendEmail;
   APP_URL: string;
   EMAIL_FROM_ADDRESS: string;
@@ -35,7 +33,7 @@ type Runtime = import("@astrojs/cloudflare").Runtime<{
   STRIPE_WEBHOOK_SECRET?: string;
   STRIPE_CONNECT_WEBHOOK_SECRET?: string;
   STRIPE_CONNECT_CLIENT_ID?: string;
-  /** "production" gates Stripe live-mode key usage. Set in wrangler.jsonc. */
+  /** "production" gates Stripe live-mode key usage. */
   ENVIRONMENT?: string;
   /** Local override to allow live `sk_`/`rk_` keys outside production. */
   STRIPE_ALLOW_LIVE_KEY?: string;
@@ -43,10 +41,11 @@ type Runtime = import("@astrojs/cloudflare").Runtime<{
   BETTER_AUTH_URL: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-}>;
+};
 
 declare namespace App {
-  interface Locals extends Runtime {
+  interface Locals {
+    cloudflare: { env: QuickspenseWebEnv };
     user?: {
       id: string;
       email: string;

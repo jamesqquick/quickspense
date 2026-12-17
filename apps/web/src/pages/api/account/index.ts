@@ -8,8 +8,8 @@ import {
 
 export const DELETE: APIRoute = async ({ locals, request }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
-  const bucket = locals.runtime.env.BUCKET;
+  const db = createDb(locals.cloudflare.env.DB);
+  const bucket = locals.cloudflare.env.BUCKET;
   const logger = locals.logger;
 
   logger.warn("Account deletion requested");

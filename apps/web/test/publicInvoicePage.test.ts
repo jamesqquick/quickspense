@@ -44,7 +44,7 @@ function renderPage(database: unknown) {
   return container.renderToResponse(page, {
     request: new Request(`https://quickspense.test/pay/${payToken}?status=success`),
     params: { token: payToken },
-    locals: { runtime: { env: { DB: database, EMAIL_FROM_NAME: "Fixture issuer" } } } as never,
+    locals: { cloudflare: { env: { DB: database, EMAIL_FROM_NAME: "Fixture issuer" } } } as never,
     partial: false,
   });
 }

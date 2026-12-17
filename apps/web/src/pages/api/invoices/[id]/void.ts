@@ -6,10 +6,10 @@ export const POST: APIRoute = async ({ params, locals }) => {
   try {
     const user = locals.user;
     if (!user) return new Response(JSON.stringify({ error: "You must be logged in." }), { status: 401, headers: { "Content-Type": "application/json" } });
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
     const invoiceId = params.id!;
 
-    const invoice = await voidInvoice(db, invoiceId, user.id, locals.runtime.env);
+    const invoice = await voidInvoice(db, invoiceId, user.id, locals.cloudflare.env);
     return new Response(JSON.stringify(invoice), {
       headers: { "Content-Type": "application/json" },
     });

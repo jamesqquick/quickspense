@@ -32,7 +32,7 @@ function errorResponse(e: unknown, fallbackMsg: string) {
 export const PATCH: APIRoute = async ({ params, request, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
     const categoryId = params.id!;
 
     const body = await request.json();
@@ -56,7 +56,7 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
 export const DELETE: APIRoute = async ({ params, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
     const categoryId = params.id!;
 
     await categories.deleteCategory(db, categoryId, user.id);

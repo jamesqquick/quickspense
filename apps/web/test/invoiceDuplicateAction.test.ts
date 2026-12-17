@@ -18,8 +18,7 @@ vi.mock("@quickspense/domain", async (original) => {
     },
   };
 });
-vi.mock("astro:schema", async () => ({ z: (await import("astro/zod")).z }));
-vi.mock("astro:actions", async () => import("../node_modules/astro/dist/actions/runtime/server.js"));
+vi.mock("astro:actions", () => import("./helpers/astroActions"));
 
 import { server } from "@/actions/index";
 
@@ -30,7 +29,7 @@ function context(authenticated = true) {
     [Symbol.for("astro.actionAPIContext")]: true,
     locals: {
       user: authenticated ? { id: "issuer" } : undefined,
-      runtime: { env: { DB: {} } },
+      cloudflare: { env: { DB: {} } },
       logger: { error: vi.fn() },
     },
   };

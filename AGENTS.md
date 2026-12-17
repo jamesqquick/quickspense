@@ -1,6 +1,7 @@
 # Quickspense — Agent Guide
 
-Quickspense is a pnpm monorepo built on Cloudflare's Developer Platform.
+Quickspense is a pnpm monorepo built on Cloudflare's Developer Platform. Use
+the project-local `cf` CLI and `cloudflare.config.ts` for Worker commands.
 
 ## Repo layout
 
@@ -15,11 +16,24 @@ migrations/       D1 SQL migrations (shared by both Workers)
 ```
 
 Local Cloudflare state for both Workers lives in a single root-level
-directory at the repo root: `.wrangler/`. It is gitignored, and each git
-worktree gets its own self-contained copy — there is no cross-worktree
-sharing at runtime. The `worktree-setup` skill copies `.wrangler/` from the
-main checkout into a new worktree on the same machine when starting fresh
-work (full `cp -R` copy, never a symlink).
+directory at the repo root: `.wrangler/`. It is gitignored and stays isolated
+to its worktree.
+
+## New worktree database setup
+
+Start each new worktree with a fresh local D1 database. Do not copy or symlink
+`.wrangler/` from another checkout. After installing dependencies, set
+`SEED_TEST_PASSWORD` in the new worktree's gitignored root `.env` or shell.
+From the new worktree root, run:
+
+```bash
+pnpm db:migrate:local
+pnpm db:seed local
+```
+
+Sign in as `test@test.com` with the configured password. Both commands target
+local D1. If setup is retried, rerun the commands in place; reseeding preserves
+existing fixture edits.
 
 ## Skills
 
@@ -27,8 +41,7 @@ Repo-specific skills live under `.opencode/skills/`. Use them when the
 task matches:
 
 - **`worktree-setup`** — Run immediately after creating a new git
-  worktree. Copies `.wrangler/` and `apps/web/.dev.vars` from the main
-  checkout (full `cp -R`, no symlinks), then runs migrations.
+  worktree. Applies local migrations and seeds the worktree's own D1 database.
 - **`implement-gh-issue`** — End-to-end workflow: GitHub issue → fresh
   worktree → implement → `pnpm build` → push → PR with `Closes #<n>` →
   tailored manual test plan.
@@ -52,7 +65,7 @@ Stripe-specific skills (`stripe-best-practices`, `stripe-projects`,
   `packages/domain` and are imported as `@quickspense/domain`. Don't
   duplicate them in `apps/`.
 - **Database** — instantiate per-request with
-  `createDb(locals.runtime.env.DB)` (web) or `createDb(env.DB)` (worker).
+  `createDb(locals.cloudflare.env.DB)` (web) or `createDb(env.DB)` (worker).
   Never import a singleton.
 - **IDs** — use `crypto.randomUUID()`.
 
@@ -72,6 +85,7 @@ Stripe-specific skills (`stripe-best-practices`, `stripe-projects`,
 |---|---|
 | Install deps | `pnpm install` |
 | Apply local DB migrations | `pnpm db:migrate:local` |
+| Seed local test fixtures | `pnpm db:seed local` |
 | Apply remote DB migrations | `pnpm db:migrate:remote` |
 | Generate a new migration | `pnpm db:generate` |
 | Web dev server | `pnpm dev:web` (http://localhost:4321) |
