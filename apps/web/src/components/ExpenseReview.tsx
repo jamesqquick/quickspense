@@ -371,6 +371,11 @@ export function ExpenseReview({ expenseId }: Props) {
 
   const hasReceipt = !!expense.file_key;
   const receiptUrl = `/api/expenses/${expenseId}/image`;
+  const downloadReceipt = (
+    <Button asChild variant="outline" className="h-11">
+      <a href={receiptUrl} download={expense.file_name ?? ""}>Download receipt</a>
+    </Button>
+  );
   const isProcessing = expense.status === "processing";
   const isNeedsReview = expense.status === "needs_review";
   const isActive = expense.status === "active";
@@ -393,19 +398,22 @@ export function ExpenseReview({ expenseId }: Props) {
       }
     >
       {hasReceipt && (
-        <div>
+        <div className="space-y-3">
           {expense.file_type === PDF_RECEIPT_TYPE ? (
             <PdfReceiptPreview
               key={`${receiptUrl}:${expense.file_key}`}
               url={receiptUrl}
-              fileName={expense.file_name || "receipt.pdf"}
+              downloadButton={downloadReceipt}
             />
           ) : (
-            <img
-              src={receiptUrl}
-              alt="Receipt"
-              className="w-full max-h-[60vh] lg:max-h-none object-contain rounded-2xl border border-white/10 bg-black/20"
-            />
+            <>
+              <div className="flex items-center">{downloadReceipt}</div>
+              <img
+                src={receiptUrl}
+                alt="Receipt"
+                className="w-full max-h-[60vh] lg:max-h-none object-contain rounded-2xl border border-white/10 bg-black/20"
+              />
+            </>
           )}
         </div>
       )}

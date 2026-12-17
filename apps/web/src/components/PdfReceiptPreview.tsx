@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 type Props = {
   url: string;
-  fileName: string;
+  downloadButton: ReactNode;
 };
 
-export function PdfReceiptPreview({ url, fileName }: Props) {
+export function PdfReceiptPreview({ url, downloadButton }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
@@ -91,9 +92,7 @@ export function PdfReceiptPreview({ url, fileName }: Props) {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button asChild variant="outline">
-          <a href={url} download={fileName}>Download receipt PDF</a>
-        </Button>
+        {downloadButton}
         {pdf && pdf.numPages > 1 && (
           <div className="flex items-center gap-2">
             <Button
@@ -142,7 +141,7 @@ export function PdfReceiptPreview({ url, fileName }: Props) {
         >
           {status === "loading"
             ? "Loading receipt preview…"
-            : "Preview unavailable. Download the PDF to view the receipt."}
+            : "Preview unavailable. Download the receipt to view it."}
         </p>
       </div>
     </div>
