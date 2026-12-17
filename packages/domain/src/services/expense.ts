@@ -2,7 +2,7 @@ import { eq, and, or, desc, gte, lte, like, sql, count, getTableColumns } from "
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../db/index.js";
 import { expenses, categories, parsedExpenses } from "../db/schema.js";
-import type { Expense, ExpenseListItem, ExpenseStatus, ExpenseSummary, PaginatedResult } from "../types.js";
+import type { Expense, ExpenseListItem, ExpenseOverview, ExpenseStatus, ExpenseSummary, PaginatedResult } from "../types.js";
 import { NotFoundError, InvalidStateTransitionError } from "../errors.js";
 import { validateReceiptFile } from "../receipt-file.js";
 import { latestParsedExpenseOrder } from "./parse.js";
@@ -431,6 +431,44 @@ export async function countExpensesByStatus(
   return counts;
 }
 
+type ExpenseDateRange = { startDate?: string; endDate?: string };
+
+function confirmedExpenseConditions(
+  userId: string,
+  { startDate, endDate }: ExpenseDateRange,
+) {
+  const conditions: SQL[] = [
+    eq(expenses.user_id, userId),
+    eq(expenses.status, "active"),
+  ];
+  if (startDate) conditions.push(gte(expenses.expense_date, startDate));
+  if (endDate) conditions.push(lte(expenses.expense_date, endDate));
+  return and(...conditions);
+}
+
+export async function getExpenseOverview(
+  db: Database,
+  userId: string,
+  range: ExpenseDateRange = {},
+): Promise<ExpenseOverview> {
+  const currency = sql<string>`UPPER(${expenses.currency})`;
+  const rows = await db
+    .select({
+      currency,
+      amount: sql<number>`COALESCE(SUM(${expenses.amount}), 0)`,
+      count: count(),
+    })
+    .from(expenses)
+    .where(confirmedExpenseConditions(userId, range))
+    .groupBy(currency)
+    .orderBy(currency);
+
+  return {
+    count: rows.reduce((total, row) => total + row.count, 0),
+    totals: rows.map(({ currency, amount }) => ({ currency, amount })),
+  };
+}
+
 /**
  * Spending summary across the user's `active` expenses. Excludes processing /
  * needs_review / failed rows so unconfirmed AI parses don't pollute totals.
@@ -438,18 +476,9 @@ export async function countExpensesByStatus(
 export async function getExpenseSummary(
   db: Database,
   userId: string,
-  opts: { startDate?: string; endDate?: string } = {},
+  range: ExpenseDateRange = {},
 ): Promise<ExpenseSummary> {
-  const { startDate, endDate } = opts;
-
-  const conditions: SQL[] = [
-    eq(expenses.user_id, userId),
-    eq(expenses.status, "active"),
-  ];
-  if (startDate) conditions.push(gte(expenses.expense_date, startDate));
-  if (endDate) conditions.push(lte(expenses.expense_date, endDate));
-
-  const where = and(...conditions);
+  const where = confirmedExpenseConditions(userId, range);
 
   const [totals] = await db
     .select({

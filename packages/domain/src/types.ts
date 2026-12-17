@@ -254,6 +254,11 @@ export type PaginatedResult<T> = {
   offset: number;
 };
 
+export type ExpenseOverview = {
+  count: number;
+  totals: Array<{ currency: string; amount: number }>;
+};
+
 export type ExpenseSummary = {
   total: number;
   count: number;

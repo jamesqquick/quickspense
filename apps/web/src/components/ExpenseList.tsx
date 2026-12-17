@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import type { Expense, ExpenseListItem, ExpenseStatus, Category, PaginatedResult } from "@quickspense/domain";
+import { actions } from "astro:actions";
+import type { Expense, ExpenseListItem, ExpenseOverview, ExpenseStatus, Category, PaginatedResult } from "@quickspense/domain";
 import { ExpenseDeleteConfirm } from "./ExpenseDeleteConfirm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,9 +47,10 @@ type Props = {
   /** Initial status tab. Defaults to "active". */
   initialStatus?: "" | ExpenseStatus;
   initialStatusCounts: Record<string, number>;
+  initialOverview: ExpenseOverview | null;
 };
 
-export function ExpenseList({ initialStatus = "active", initialStatusCounts }: Props) {
+export function ExpenseList({ initialStatus = "active", initialStatusCounts, initialOverview }: Props) {
   const [items, setItems] = useState<ExpenseListItem[]>([]);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
@@ -63,6 +65,16 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
   const statusCountsRequestRef = useRef<AbortController | null>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [overviewRevision, setOverviewRevision] = useState(0);
+  const [overviewResult, setOverviewResult] = useState<{
+    revision: number;
+    data: ExpenseOverview | null;
+  }>({ revision: 0, data: initialOverview });
+  const overviewLoading = overviewResult.revision !== overviewRevision;
+  const overview = overviewResult.data;
+  const overviewRange = startDate && endDate
+    ? `${startDate} to ${endDate}`
+    : startDate ? `From ${startDate}` : endDate ? `Through ${endDate}` : "All time";
   const [categoryId, setCategoryId] = useState("");
 
   const [search, setSearch] = useState("");
@@ -117,6 +129,28 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
     return () => controller.abort();
   }, [status, startDate, endDate, categoryId, debouncedSearch, offset, retryCount]);
 
+  useEffect(() => {
+    if (overviewRevision === 0) return;
+    let ignore = false;
+
+    async function loadOverview() {
+      let overview: ExpenseOverview | null = null;
+      try {
+        const { data } = await actions.expense.overview({
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+        });
+        overview = data ?? null;
+      } catch {
+        // Show the retry state if the request fails.
+      }
+      if (!ignore) setOverviewResult({ revision: overviewRevision, data: overview });
+    }
+
+    void loadOverview();
+    return () => { ignore = true; };
+  }, [startDate, endDate, overviewRevision]);
+
   const fetchCategories = async () => {
     try {
       const res = await fetch("/api/categories");
@@ -140,6 +174,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
 
   const handleDeleteConfirm = async () => {
     if (!deletingExpense) return;
+    if (deletingExpense.status === "active") setOverviewRevision((revision) => revision + 1);
     setItems((prev) => prev.filter((e) => e.id !== deletingExpense.id));
     setDeletingExpense(null);
 
@@ -174,6 +209,46 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
 
   return (
     <div className="space-y-6">
+      <section aria-labelledby="expense-overview-heading">
+        <Card className="space-y-4 p-4 sm:p-6">
+          <div>
+            <h2 id="expense-overview-heading" className="text-lg font-semibold text-white">Overview</h2>
+            <p className="text-sm text-slate-400">
+              Confirmed expenses · {overviewRange}
+            </p>
+          </div>
+          <div aria-live="polite" aria-busy={overviewLoading}>
+            {overviewLoading ? (
+              <p className="text-sm text-slate-400">Updating totals…</p>
+            ) : overview ? (
+              <dl className="flex flex-wrap gap-x-8 gap-y-3">
+                <div>
+                  <dt className="text-sm text-slate-400">Total spent</dt>
+                  <dd className="text-xl font-semibold tabular-nums text-white">
+                    {overview.totals.length > 0
+                      ? overview.totals.map(({ currency, amount }) => (
+                          <span key={currency} className="block">{formatCents(amount)} {currency}</span>
+                        ))
+                      : "0.00"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-sm text-slate-400">Expense count</dt>
+                  <dd className="text-xl font-semibold tabular-nums text-white">{overview.count}</dd>
+                </div>
+              </dl>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="text-sm text-slate-400">Couldn't load the expense overview.</p>
+                <Button variant="outline" size="sm" onClick={() => setOverviewRevision((revision) => revision + 1)}>
+                  Try again
+                </Button>
+              </div>
+            )}
+          </div>
+        </Card>
+      </section>
+
       {/* Status tabs */}
       <div className="flex gap-2 flex-wrap">
         {STATUS_TABS.map((tab) => (
@@ -217,24 +292,28 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts }: P
       {/* Filters */}
       <div className="grid grid-cols-2 sm:flex gap-3 sm:gap-4 sm:flex-wrap sm:items-end">
         <div>
-          <Label className="text-xs text-slate-400">From</Label>
+          <Label htmlFor="expense-start-date" className="text-xs text-slate-400">From</Label>
           <Input
+            id="expense-start-date"
             type="date"
             value={startDate}
             onChange={(e) => {
               setStartDate(e.target.value);
               setOffset(0);
+              setOverviewRevision((revision) => revision + 1);
             }}
           />
         </div>
         <div>
-          <Label className="text-xs text-slate-400">To</Label>
+          <Label htmlFor="expense-end-date" className="text-xs text-slate-400">To</Label>
           <Input
+            id="expense-end-date"
             type="date"
             value={endDate}
             onChange={(e) => {
               setEndDate(e.target.value);
               setOffset(0);
+              setOverviewRevision((revision) => revision + 1);
             }}
           />
         </div>

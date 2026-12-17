@@ -63,8 +63,7 @@ export const updateExpenseSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
-export const listExpensesSchema = z.object({
-  status: expenseStatusSchema.optional(),
+export const expenseDateRangeSchema = z.object({
   startDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -73,6 +72,11 @@ export const listExpensesSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+});
+
+export const listExpensesSchema = z.object({
+  status: expenseStatusSchema.optional(),
+  ...expenseDateRangeSchema.shape,
   categoryId: z.string().optional(),
   search: z.string().max(200).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
