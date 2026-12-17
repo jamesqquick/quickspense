@@ -14,7 +14,7 @@ Astro.response.headers.set("Cache-Control", "no-store");
 let invoice: Awaited<ReturnType<typeof getPublicInvoice>> = null;
 let readFailed = false;
 try {
-  const env = Astro.locals.runtime.env;
+  const env = Astro.locals.cloudflare.env;
   invoice = await getPublicInvoice(createDb(env.DB), token!, env.EMAIL_FROM_NAME);
   if (!invoice) Astro.response.status = 404;
 } catch {

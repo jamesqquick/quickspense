@@ -21,7 +21,7 @@ export const GET: APIRoute = async ({ locals, request }) => {
   const user = locals.user;
   if (!user) return new Response("Unauthorized", { status: 401 });
 
-  const env = locals.runtime.env;
+  const env = locals.cloudflare.env;
   if (
     !env.APP_URL ||
     !env.STRIPE_SECRET_KEY ||

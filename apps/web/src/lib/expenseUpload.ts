@@ -7,7 +7,7 @@ import {
 import { triggerExpenseWorkflow } from "./workflow";
 
 export async function createExpenseFromForm(form: FormData, locals: App.Locals, userId: string) {
-  const env = locals.runtime.env;
+  const env = locals.cloudflare.env;
   const db = createDb(env.DB);
   const file = form.get("file");
   if (typeof file === "string") throw new ValidationError("Upload a receipt file.");

@@ -28,7 +28,7 @@ async function send(event = eventFixture(), scope = "connected", secret?: string
   const request = new Request(`https://quickspense.test/api/webhooks/${scope === "connected" ? "stripe-connect" : "stripe"}`, {
     method: "POST", body: payload, headers: { "stripe-signature": invalidSignature ? `${header}tampered` : header },
   });
-  return (scope === "connected" ? connected : platform)({ request, locals: { runtime: { env }, logger } } as never);
+  return (scope === "connected" ? connected : platform)({ request, locals: { cloudflare: { env }, logger } } as never);
 }
 beforeEach(() => {
   vi.resetAllMocks();

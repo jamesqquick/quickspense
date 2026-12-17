@@ -6,7 +6,7 @@ import {
 } from "@quickspense/domain";
 import { renderInvoicePrintHtml } from "../../../lib/invoicePrintHtml";
 
-const env = Astro.locals.runtime.env;
+const env = Astro.locals.cloudflare.env;
 const db = createDb(env.DB);
 const token = Astro.params.token!;
 

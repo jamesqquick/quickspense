@@ -8,7 +8,7 @@ import { createDb, expenses, finalizeExpenseSchema } from "@quickspense/domain";
 export const POST: APIRoute = async ({ params, request, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
     const expenseId = params.id!;
 
     const expense = await expenses.getExpenseForUser(db, expenseId, user.id);

@@ -13,7 +13,7 @@ export default defineConfig({
         d1Databases: ["DB", "PAYMENT_DB"],
         bindings: {
           // 0000 is a Drizzle snapshot of the original schema, duplicated by 0001.
-          TEST_MIGRATIONS: migrations.filter((migration) => migration.name !== "0000_baseline.sql"),
+          TEST_MIGRATIONS: migrations,
         },
       },
     }),

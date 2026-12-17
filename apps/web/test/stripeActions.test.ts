@@ -59,11 +59,6 @@ vi.mock("astro:actions", () => {
   };
 });
 
-vi.mock("astro:schema", async () => {
-  const { z } = await import("astro/zod");
-  return { z };
-});
-
 vi.mock("@quickspense/domain", async (original) => {
   class ConflictError extends Error {}
   class StripeConnectionOperationConflictError extends ConflictError {
@@ -122,7 +117,7 @@ function createContext(userId = "user_current") {
   return {
     locals: {
       logger: { error: vi.fn() },
-      runtime: {
+      cloudflare: {
         env: {
           DB: { kind: "binding" },
           ENVIRONMENT: "development",
@@ -141,7 +136,7 @@ async function useOAuthHttpResponse(body: object, status = 400) {
   }));
   vi.stubGlobal("fetch", fetch);
   const { createStripeOAuthClient } = await vi.importActual<typeof import("@/lib/stripe")>("@/lib/stripe");
-  mocks.createStripeOAuthClient.mockReturnValue(createStripeOAuthClient(createContext().locals.runtime.env));
+  mocks.createStripeOAuthClient.mockReturnValue(createStripeOAuthClient(createContext().locals.cloudflare.env));
   return fetch;
 }
 

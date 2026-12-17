@@ -23,7 +23,7 @@ import { getPublicInvoice } from "@/lib/publicInvoice";
  * or any external link from the pay page.
  */
 export const GET: APIRoute = async ({ params, locals }) => {
-  const env = locals.runtime.env;
+  const env = locals.cloudflare.env;
   const db = createDb(env.DB);
   const token = params.token!;
 

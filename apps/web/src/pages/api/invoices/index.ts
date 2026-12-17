@@ -8,7 +8,7 @@ import {
 
 export const GET: APIRoute = async ({ locals, url }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
 
   const params = listInvoicesSchema.safeParse({
     status: url.searchParams.get("status") || undefined,
@@ -32,7 +32,7 @@ export const GET: APIRoute = async ({ locals, url }) => {
 export const POST: APIRoute = async ({ request, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
 
     const body = await request.json();
     const parsed = createInvoiceSchema.safeParse(body);

@@ -40,7 +40,7 @@ function callbackContext() {
   return {
     locals: {
       logger: { error: vi.fn() },
-      runtime: {
+      cloudflare: {
         env: {
           APP_URL: "https://quickspense.test",
           DB: { kind: "binding" },
@@ -64,7 +64,7 @@ async function useOAuthResponse(body: object, status = 400) {
   }));
   vi.stubGlobal("fetch", fetch);
   const { createStripeOAuthClient } = await vi.importActual<typeof import("@/lib/stripe")>("@/lib/stripe");
-  mocks.createStripeOAuthClient.mockReturnValue(createStripeOAuthClient(callbackContext().locals.runtime.env));
+  mocks.createStripeOAuthClient.mockReturnValue(createStripeOAuthClient(callbackContext().locals.cloudflare.env));
   return fetch;
 }
 
@@ -116,7 +116,7 @@ describe("Stripe OAuth callback", () => {
     const response = await GET({
       locals: {
         logger,
-        runtime: {
+        cloudflare: {
           env: {
             APP_URL: "https://quickspense.test",
             DB: { kind: "binding" },
@@ -215,7 +215,7 @@ describe("Stripe OAuth callback", () => {
     const fetch = vi.fn().mockRejectedValue(Object.assign(new TypeError("Connection lost"), { code: "ECONNRESET" }));
     vi.stubGlobal("fetch", fetch);
     const { createStripeOAuthClient } = await vi.importActual<typeof import("@/lib/stripe")>("@/lib/stripe");
-    mocks.createStripeOAuthClient.mockReturnValue(createStripeOAuthClient(callbackContext().locals.runtime.env));
+    mocks.createStripeOAuthClient.mockReturnValue(createStripeOAuthClient(callbackContext().locals.cloudflare.env));
     const context = callbackContext();
     await GET(context as never);
 

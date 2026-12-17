@@ -12,7 +12,7 @@ import {
  */
 export const GET: APIRoute = async ({ params, locals }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
   const expenseId = params.id!;
 
   const expense = await expenses.getExpenseForUser(db, expenseId, user.id);
@@ -43,7 +43,7 @@ export const GET: APIRoute = async ({ params, locals }) => {
 export const PATCH: APIRoute = async ({ params, request, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
     const expenseId = params.id!;
 
     const expense = await expenses.getExpenseForUser(db, expenseId, user.id);
@@ -124,7 +124,7 @@ export const PATCH: APIRoute = async ({ params, request, locals }) => {
 export const DELETE: APIRoute = async ({ params, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
     const expenseId = params.id!;
 
     await expenses.deleteExpense(db, expenseId, user.id);

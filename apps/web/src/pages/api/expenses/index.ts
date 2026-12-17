@@ -10,7 +10,7 @@ import { createExpenseFromForm } from "../../../lib/expenseUpload";
 
 export const GET: APIRoute = async ({ locals, url }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
 
   const params = listExpensesSchema.safeParse({
     status: url.searchParams.get("status") || undefined,
@@ -54,7 +54,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     const contentType = request.headers.get("Content-Type") || "";
 
     if (contentType.includes("application/json")) {
-      const db = createDb(locals.runtime.env.DB);
+      const db = createDb(locals.cloudflare.env.DB);
       const body = await request.json();
       const parsed = createManualExpenseSchema.safeParse(body);
       if (!parsed.success) {

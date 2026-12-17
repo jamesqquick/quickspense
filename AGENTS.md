@@ -1,6 +1,7 @@
 # Quickspense — Agent Guide
 
-Quickspense is a pnpm monorepo built on Cloudflare's Developer Platform.
+Quickspense is a pnpm monorepo built on Cloudflare's Developer Platform. Use
+the project-local `cf` CLI and `cloudflare.config.ts` for Worker commands.
 
 ## Repo layout
 
@@ -52,7 +53,7 @@ Stripe-specific skills (`stripe-best-practices`, `stripe-projects`,
   `packages/domain` and are imported as `@quickspense/domain`. Don't
   duplicate them in `apps/`.
 - **Database** — instantiate per-request with
-  `createDb(locals.runtime.env.DB)` (web) or `createDb(env.DB)` (worker).
+  `createDb(locals.cloudflare.env.DB)` (web) or `createDb(env.DB)` (worker).
   Never import a singleton.
 - **IDs** — use `crypto.randomUUID()`.
 

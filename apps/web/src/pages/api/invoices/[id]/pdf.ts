@@ -24,7 +24,7 @@ import { renderInvoicePrintHtml } from "../../../../lib/invoicePrintHtml";
 export const GET: APIRoute = async ({ params, locals }) => {
   try {
     const user = locals.user!;
-    const env = locals.runtime.env;
+    const env = locals.cloudflare.env;
     const db = createDb(env.DB);
     const invoiceId = params.id!;
 
@@ -54,7 +54,8 @@ export const GET: APIRoute = async ({ params, locals }) => {
     const browser = await puppeteer.launch(env.BROWSER);
     try {
       const page = await browser.newPage();
-      await page.setContent(html, { waitUntil: "networkidle0" });
+      await page.setContent(html, { waitUntil: "load" });
+      await page.waitForNetworkIdle();
       const pdf = await page.pdf({ printBackground: true, format: "letter" });
       const filename = `${invoice.invoice_number}.pdf`;
       return new Response(new Uint8Array(pdf), {

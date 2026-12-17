@@ -3,7 +3,7 @@ import { expenses, createDb } from "@quickspense/domain";
 
 export const GET: APIRoute = async ({ locals }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
 
   const summary = await expenses.getExpenseSummary(db, user.id);
   return new Response(JSON.stringify(summary), {

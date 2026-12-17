@@ -1,13 +1,9 @@
 # Local development secrets. Copy to .dev.vars and fill in.
 # .dev.vars is gitignored. Never commit real secrets.
 
-# URL of the locally-running background worker (apps/worker).
-# Required for receipt uploads, reprocessing, and any flow that triggers a
-# Workflow. The web app uses this URL to reach the worker via plain HTTP
-# instead of the Service Binding, because Service Bindings don't reliably
-# cross separate `wrangler dev` / `astro dev` processes (they return 503).
-# Run `pnpm dev:worker` in a separate terminal; it defaults to port 8787.
-WORKER_DEV_URL=http://localhost:8787
+# Optional HTTP override for receipt processing through a separately running
+# background Worker. Web dev runs the background Worker locally by default.
+# WORKER_DEV_URL=http://localhost:8787
 
 # Stripe — required for invoicing.
 # Use a TEST-MODE key only. The app refuses to start with `sk_live_...`
@@ -15,7 +11,7 @@ WORKER_DEV_URL=http://localhost:8787
 #   https://dashboard.stripe.com/test/apikeys
 STRIPE_SECRET_KEY=sk_test_...
 
-# Non-secret sandbox client ID; overrides the live ID in wrangler.jsonc.
+# Non-secret sandbox client ID; overrides the live ID in cloudflare.config.ts.
 # Register the sandbox callback: http://localhost:4321/api/integrations/stripe/callback
 STRIPE_CONNECT_CLIENT_ID=ca_VMw0V8GKFFIgNroQOXRSDBf9cvh7Llpw
 APP_URL=http://localhost:4321

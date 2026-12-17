@@ -25,7 +25,7 @@ const initialStatus: "" | ExpenseStatus =
       ? (statusParam as ExpenseStatus)
       : "active";
 
-const db = createDb(Astro.locals.runtime.env.DB);
+const db = createDb(Astro.locals.cloudflare.env.DB);
 const initialStatusCounts = await expenses.countExpensesByStatus(db, user.id);
 ---
 
