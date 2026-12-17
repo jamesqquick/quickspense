@@ -213,7 +213,10 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
       <section aria-labelledby="expense-overview-heading">
         <Card className="space-y-4 p-4 sm:p-6">
           <h2 id="expense-overview-heading" className="text-lg font-semibold text-white">
-            {overview && !overviewLoading ? `Overview (${overview.count})` : "Overview"}
+            Overview
+            <span aria-live="polite" aria-busy={overviewLoading} className="tabular-nums">
+              {overview && ` (${overview.count})`}
+            </span>
           </h2>
           <div aria-live="polite" aria-busy={overviewLoading}>
             {overviewLoading ? (
