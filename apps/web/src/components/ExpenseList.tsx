@@ -218,31 +218,31 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
               {overview && ` (${overview.count})`}
             </span>
           </h2>
-          <div aria-live="polite" aria-busy={overviewLoading}>
-            {overviewLoading ? (
-              <p className="text-sm text-slate-400">Updating totals…</p>
-            ) : overview ? (
-              <dl>
-                <dt className="text-sm text-slate-400">Total amount</dt>
-                <dd className="text-xl font-semibold tabular-nums text-white">
-                  {overview.totals.length > 0
-                    ? overview.totals.map(({ currency, amount }) => (
-                        <span key={currency ?? ""} className="block">
-                          {formatCents(amount)} {currency ?? "Currency unknown"}
-                        </span>
-                      ))
-                    : overview.count > 0 ? "No amounts available" : "0.00"}
-                </dd>
-              </dl>
-            ) : (
-              <div className="flex flex-wrap items-center gap-3">
-                <p className="text-sm text-slate-400">Couldn't load the expense overview.</p>
-                <Button variant="outline" size="sm" onClick={() => setOverviewRevision((revision) => revision + 1)}>
-                  Try again
-                </Button>
-              </div>
-            )}
-          </div>
+          <dl>
+            <dt className="text-sm text-slate-400">Total amount</dt>
+            <dd
+              aria-live="polite"
+              aria-busy={overviewLoading}
+              className="flex min-h-8 items-center gap-x-4 overflow-x-auto whitespace-nowrap text-xl font-semibold tabular-nums text-white"
+            >
+              {overview ? (
+                overview.totals.length > 0
+                  ? overview.totals.map(({ currency, amount }) => (
+                      <span key={currency ?? ""}>
+                        {formatCents(amount)} {currency ?? "Currency unknown"}
+                      </span>
+                    ))
+                  : overview.count > 0 ? "No amounts available" : "0.00"
+              ) : !overviewLoading && (
+                <>
+                  <p className="text-sm font-normal text-slate-400">Couldn't load totals.</p>
+                  <Button variant="outline" size="sm" onClick={() => setOverviewRevision((revision) => revision + 1)}>
+                    Try again
+                  </Button>
+                </>
+              )}
+            </dd>
+          </dl>
         </Card>
       </section>
 
