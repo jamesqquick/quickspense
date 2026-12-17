@@ -72,9 +72,6 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
   }>({ revision: 0, data: initialOverview });
   const overviewLoading = overviewResult.revision !== overviewRevision;
   const overview = overviewResult.data;
-  const overviewRange = startDate && endDate
-    ? `${startDate} to ${endDate}`
-    : startDate ? `From ${startDate}` : endDate ? `Through ${endDate}` : "All time";
   const [categoryId, setCategoryId] = useState("");
 
   const [search, setSearch] = useState("");
@@ -215,36 +212,24 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
     <div className="space-y-6">
       <section aria-labelledby="expense-overview-heading">
         <Card className="space-y-4 p-4 sm:p-6">
-          <div>
-            <h2 id="expense-overview-heading" className="text-lg font-semibold text-white">Overview</h2>
-            <p className="text-sm text-slate-400">
-              {status ? STATUS_LABELS[status] : "All"} expenses · {overviewRange}
-            </p>
-            {(!status || status === "needs_review") && (
-              <p className="text-sm text-slate-400">Totals may include draft receipt amounts.</p>
-            )}
-          </div>
+          <h2 id="expense-overview-heading" className="text-lg font-semibold text-white">
+            {overview && !overviewLoading ? `Overview (${overview.count})` : "Overview"}
+          </h2>
           <div aria-live="polite" aria-busy={overviewLoading}>
             {overviewLoading ? (
               <p className="text-sm text-slate-400">Updating totals…</p>
             ) : overview ? (
-              <dl className="flex flex-wrap gap-x-8 gap-y-3">
-                <div>
-                  <dt className="text-sm text-slate-400">Total amount</dt>
-                  <dd className="text-xl font-semibold tabular-nums text-white">
-                    {overview.totals.length > 0
-                      ? overview.totals.map(({ currency, amount }) => (
-                          <span key={currency ?? ""} className="block">
-                            {formatCents(amount)} {currency ?? "Currency unknown"}
-                          </span>
-                        ))
-                      : overview.count > 0 ? "No amounts available" : "0.00"}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-sm text-slate-400">Expense count</dt>
-                  <dd className="text-xl font-semibold tabular-nums text-white">{overview.count}</dd>
-                </div>
+              <dl>
+                <dt className="text-sm text-slate-400">Total amount</dt>
+                <dd className="text-xl font-semibold tabular-nums text-white">
+                  {overview.totals.length > 0
+                    ? overview.totals.map(({ currency, amount }) => (
+                        <span key={currency ?? ""} className="block">
+                          {formatCents(amount)} {currency ?? "Currency unknown"}
+                        </span>
+                      ))
+                    : overview.count > 0 ? "No amounts available" : "0.00"}
+                </dd>
               </dl>
             ) : (
               <div className="flex flex-wrap items-center gap-3">
