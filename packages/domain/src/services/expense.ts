@@ -226,14 +226,17 @@ export async function listExpenses(
     limit?: number;
     offset?: number;
     includeDraftPreview?: boolean;
+    includeOverview?: boolean;
   } = {},
-): Promise<PaginatedResult<ExpenseListItem>> {
+): Promise<PaginatedResult<ExpenseListItem> & { overview?: ExpenseOverview }> {
   const { startDate, endDate, search, limit = 20, offset = 0, includeDraftPreview = false } = opts;
-  const { where, draftJoin } = expenseListScope(db, userId, opts, includeDraftPreview);
+  const scope = expenseListScope(db, userId, opts, includeDraftPreview);
+  const { where, draftJoin } = scope;
   const order = [desc(expenses.updated_at), desc(expenses.created_at), desc(expenses.id)];
   if (draftJoin) {
-    const countQuery = db.select({ total: count() }).from(expenses);
-    const [rows, [{ total }]] = await db.batch([
+    const countQuery = db.select({ total: count().as("total") }).from(expenses);
+    const overviewQueries = opts.includeOverview ? [expenseOverviewQuery(db, scope)] : [];
+    const [rows, [{ total }], overviewRows] = await db.batch([
       db.select({
         ...getTableColumns(expenses),
         draft: {
@@ -254,6 +257,7 @@ export async function listExpenses(
         .offset(offset),
       (search || startDate || endDate ? countQuery.leftJoin(parsedExpenses, draftJoin) : countQuery)
         .where(where),
+      ...overviewQueries,
     ]);
     const items = rows.map(({ draft, ...row }): ExpenseListItem => {
       const expense = row as Expense;
@@ -261,18 +265,21 @@ export async function listExpenses(
       const { expenseId: _expenseId, ...preview } = draft;
       return { ...expense, draft: preview };
     });
-    return { items, total, limit, offset };
+    return overviewRows
+      ? { items, total, limit, offset, overview: summarizeExpenseOverview(overviewRows) }
+      : { items, total, limit, offset };
   }
 
-  const [items, [{ total }]] = await Promise.all([
-    db.select().from(expenses).where(where).orderBy(...order).limit(limit).offset(offset) as Promise<Expense[]>,
-    db
-      .select({ total: count() })
-      .from(expenses)
-      .where(where),
-  ]);
-
-  return { items, total, limit, offset };
+  const pageQuery = db.select().from(expenses).where(where).orderBy(...order).limit(limit).offset(offset);
+  const countQuery = db.select({ total: count().as("total") }).from(expenses).where(where);
+  if (opts.includeOverview) {
+    const [items, [{ total }], overviewRows] = await db.batch([
+      pageQuery, countQuery, expenseOverviewQuery(db, scope),
+    ]);
+    return { items: items as Expense[], total, limit, offset, overview: summarizeExpenseOverview(overviewRows) };
+  }
+  const [items, [{ total }]] = await Promise.all([pageQuery, countQuery]);
+  return { items: items as Expense[], total, limit, offset };
 }
 
 /**
@@ -453,7 +460,14 @@ export async function getExpenseOverview(
   userId: string,
   filters: ExpenseListFilters = {},
 ): Promise<ExpenseOverview> {
-  const { where, draftJoin, isDraft } = expenseListScope(db, userId, filters, true);
+  const scope = expenseListScope(db, userId, filters, true);
+  return summarizeExpenseOverview(await expenseOverviewQuery(db, scope));
+}
+
+function expenseOverviewQuery(
+  db: Database,
+  { where, draftJoin, isDraft }: ReturnType<typeof expenseListScope>,
+) {
   const displayedAmount = draftJoin
     ? sql`CASE WHEN ${isDraft} THEN ${parsedExpenses.total_amount} ELSE ${expenses.amount} END`
     : expenses.amount;
@@ -463,16 +477,20 @@ export async function getExpenseOverview(
   const currency = sql<string | null>`NULLIF(UPPER(TRIM(${displayedCurrency})), '')`;
   const query = db
     .select({
-      currency,
-      amount: sql<number | null>`SUM(${displayedAmount})`,
-      count: count(),
+      currency: currency.as("currency"),
+      amount: sql<number | null>`SUM(${displayedAmount})`.as("amount"),
+      count: count().as("count"),
     })
     .from(expenses);
-  const rows = await (draftJoin ? query.leftJoin(parsedExpenses, draftJoin) : query)
+  return (draftJoin ? query.leftJoin(parsedExpenses, draftJoin) : query)
     .where(where)
     .groupBy(currency)
     .orderBy(currency);
+}
 
+function summarizeExpenseOverview(
+  rows: Awaited<ReturnType<typeof expenseOverviewQuery>>,
+): ExpenseOverview {
   return {
     count: rows.reduce((total, row) => total + row.count, 0),
     totals: rows.flatMap(({ currency, amount }) => amount === null ? [] : [{ currency, amount }]),

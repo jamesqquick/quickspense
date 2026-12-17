@@ -5,8 +5,6 @@ import {
   createDb,
   DomainError,
   createManualInvoiceSchema,
-  expenseFiltersSchema,
-  expenses,
   invoices,
   payInvoiceSchema,
   StripeConnectionOperationConflictError,
@@ -41,28 +39,6 @@ function toActionError(error: unknown): ActionError {
 
 export const server = {
   expense: {
-    overview: defineAction({
-      input: z.unknown().transform((input, ctx) => {
-        const parsed = expenseFiltersSchema.safeParse(input);
-        if (parsed.success) return parsed.data;
-        ctx.addIssue({ code: "custom", message: parsed.error.issues[0].message });
-        return z.NEVER;
-      }),
-      handler: async (filters, { locals }) => {
-        if (!locals.user) throw new ActionError({ code: "UNAUTHORIZED" });
-
-        try {
-          const db = createDb(locals.runtime.env.DB);
-          return await expenses.getExpenseOverview(db, locals.user.id, filters);
-        } catch (error) {
-          locals.logger.error("Expense overview failed", { error });
-          throw new ActionError({
-            code: "INTERNAL_SERVER_ERROR",
-            message: "Couldn't load the expense overview.",
-          });
-        }
-      },
-    }),
     create: defineAction({
       accept: "form",
       input: z.instanceof(FormData),

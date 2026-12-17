@@ -63,7 +63,7 @@ export const updateExpenseSchema = z.object({
   notes: z.string().nullable().optional(),
 });
 
-export const expenseFiltersSchema = z.object({
+export const listExpensesSchema = z.object({
   status: expenseStatusSchema.optional(),
   startDate: z
     .string()
@@ -75,9 +75,6 @@ export const expenseFiltersSchema = z.object({
     .optional(),
   categoryId: z.string().optional(),
   search: z.string().max(200).optional(),
-});
-
-export const listExpensesSchema = expenseFiltersSchema.extend({
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
 });

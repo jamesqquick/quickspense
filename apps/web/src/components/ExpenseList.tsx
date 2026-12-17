@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { actions } from "astro:actions";
 import type { Expense, ExpenseListItem, ExpenseOverview, ExpenseStatus, Category, PaginatedResult } from "@quickspense/domain";
 import { ExpenseDeleteConfirm } from "./ExpenseDeleteConfirm";
 import { Button } from "@/components/ui/button";
@@ -65,13 +64,8 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
   const statusCountsRequestRef = useRef<AbortController | null>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  const [overviewRevision, setOverviewRevision] = useState(0);
-  const [overviewResult, setOverviewResult] = useState<{
-    revision: number;
-    data: ExpenseOverview | null;
-  }>({ revision: 0, data: initialOverview });
-  const overviewLoading = overviewResult.revision !== overviewRevision;
-  const overview = overviewResult.data;
+  const [overviewData, setOverview] = useState(initialOverview);
+  const overview = loadFailed ? null : overviewData;
   const [categoryId, setCategoryId] = useState("");
 
   const [search, setSearch] = useState("");
@@ -86,7 +80,6 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
     debounceRef.current = setTimeout(() => {
       setOffset(0);
       setDebouncedSearch(value);
-      setOverviewRevision((revision) => revision + 1);
     }, 300);
   }, []);
 
@@ -101,56 +94,40 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
     if (endDate) params.set("endDate", endDate);
     if (categoryId) params.set("categoryId", categoryId);
     if (debouncedSearch) params.set("search", debouncedSearch);
+    params.set("includeOverview", "true");
     params.set("limit", String(PAGE_SIZE));
     params.set("offset", String(offset));
 
     async function fetchExpenses() {
+      let movedPage = false;
       try {
         const res = await fetch(`/api/expenses?${params}`, { signal: controller.signal });
         if (!res.ok) {
           if (!controller.signal.aborted) setLoadFailed(true);
           return;
         }
-        const data = (await res.json()) as PaginatedResult<ExpenseListItem>;
+        const data = (await res.json()) as PaginatedResult<ExpenseListItem> & { overview: ExpenseOverview };
         if (!controller.signal.aborted) {
+          const lastOffset = Math.floor(Math.max(data.total - 1, 0) / PAGE_SIZE) * PAGE_SIZE;
+          if (offset > lastOffset) {
+            movedPage = true;
+            setOffset(lastOffset);
+            return;
+          }
           setItems(data.items);
           setTotal(data.total);
+          setOverview(data.overview);
         }
       } catch {
         if (!controller.signal.aborted) setLoadFailed(true);
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted && !movedPage) setLoading(false);
       }
     }
 
     void fetchExpenses();
     return () => controller.abort();
   }, [status, startDate, endDate, categoryId, debouncedSearch, offset, retryCount]);
-
-  useEffect(() => {
-    if (overviewRevision === 0) return;
-    let ignore = false;
-
-    async function loadOverview() {
-      let overview: ExpenseOverview | null = null;
-      try {
-        const { data } = await actions.expense.overview({
-          status: status || undefined,
-          startDate: startDate || undefined,
-          endDate: endDate || undefined,
-          categoryId: categoryId || undefined,
-          search: debouncedSearch || undefined,
-        });
-        overview = data ?? null;
-      } catch {
-        // Show the retry state if the request fails.
-      }
-      if (!ignore) setOverviewResult({ revision: overviewRevision, data: overview });
-    }
-
-    void loadOverview();
-    return () => { ignore = true; };
-  }, [status, startDate, endDate, categoryId, debouncedSearch, overviewRevision]);
 
   const fetchCategories = async () => {
     try {
@@ -175,8 +152,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
 
   const handleDeleteConfirm = async () => {
     if (!deletingExpense) return;
-    if (deletingExpense.status === "active") setOverviewRevision((revision) => revision + 1);
-    setItems((prev) => prev.filter((e) => e.id !== deletingExpense.id));
+    setRetryCount((count) => count + 1);
     setDeletingExpense(null);
 
     statusCountsRequestRef.current?.abort();
@@ -214,7 +190,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
         <Card className="space-y-4 p-4 sm:p-6">
           <h2 id="expense-overview-heading" className="text-lg font-semibold text-white">
             Overview
-            <span aria-live="polite" aria-busy={overviewLoading} className="tabular-nums">
+            <span aria-live="polite" aria-busy={loading} className="tabular-nums">
               {overview && ` (${overview.count})`}
             </span>
           </h2>
@@ -222,7 +198,7 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
             <dt className="text-sm text-slate-400">Total amount</dt>
             <dd
               aria-live="polite"
-              aria-busy={overviewLoading}
+              aria-busy={loading}
               className="flex min-h-8 items-center gap-x-4 overflow-x-auto whitespace-nowrap text-xl font-semibold tabular-nums text-white"
             >
               {overview ? (
@@ -233,10 +209,10 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
                       </span>
                     ))
                   : overview.count > 0 ? "No amounts available" : "0.00"
-              ) : !overviewLoading && (
+              ) : !loading && (
                 <>
                   <p className="text-sm font-normal text-slate-400">Couldn't load totals.</p>
-                  <Button variant="outline" size="sm" onClick={() => setOverviewRevision((revision) => revision + 1)}>
+                  <Button variant="outline" size="sm" onClick={() => setRetryCount((count) => count + 1)}>
                     Try again
                   </Button>
                 </>
@@ -254,7 +230,6 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
             onClick={() => {
               setStatus(tab.value);
               setOffset(0);
-              setOverviewRevision((revision) => revision + 1);
             }}
             className={`px-3 py-1.5 rounded-full text-sm font-medium transition-colors duration-200 cursor-pointer ${
               status === tab.value
@@ -298,7 +273,6 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
             onChange={(e) => {
               setStartDate(e.target.value);
               setOffset(0);
-              setOverviewRevision((revision) => revision + 1);
             }}
           />
         </div>
@@ -311,7 +285,6 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
             onChange={(e) => {
               setEndDate(e.target.value);
               setOffset(0);
-              setOverviewRevision((revision) => revision + 1);
             }}
           />
         </div>
@@ -322,7 +295,6 @@ export function ExpenseList({ initialStatus = "active", initialStatusCounts, ini
             onValueChange={(v) => {
               setCategoryId(v === "__all__" ? "" : v);
               setOffset(0);
-              setOverviewRevision((revision) => revision + 1);
             }}
           >
             <SelectTrigger>

@@ -42,6 +42,14 @@ it("totals confirmed expenses per currency across the inclusive range", async ()
     count: 22,
     totals: [{ currency: "EUR", amount: 750 }, { currency: "USD", amount: 2500 }],
   });
+  const lastPage = await expenses.listExpenses(db, userId, {
+    ...active, startDate, endDate, includeOverview: true, offset: 20,
+  });
+  expect(lastPage.items).toHaveLength(2);
+  expect(lastPage).toMatchObject({
+    total: 22,
+    overview: { count: 22, totals: [{ currency: "EUR", amount: 750 }, { currency: "USD", amount: 2500 }] },
+  });
   expect((await expenses.getExpenseOverview(db, userId, { ...active, startDate })).count).toBe(23);
   expect((await expenses.getExpenseOverview(db, userId, { ...active, endDate })).count).toBe(23);
   expect((await expenses.getExpenseOverview(db, userId, active)).count).toBe(24);
@@ -121,6 +129,9 @@ it("lists and filters review drafts without duplicating rows or replacing confir
   });
   expect(await expenses.getExpenseOverview(db, "owner", filtered)).toEqual({
     count: 1, totals: [{ currency: "CAD", amount: 0 }],
+  });
+  expect(await expenses.listExpenses(db, "owner", { ...filtered, includeOverview: true })).toMatchObject({
+    total: 1, items: [{ id: receipt.id }], overview: { count: 1, totals: [{ currency: "CAD", amount: 0 }] },
   });
   expect(await expenses.getExpenseOverview(db, "owner", { status: "needs_review" })).toEqual({
     count: 4, totals: [{ currency: "CAD", amount: 0 }, { currency: "EUR", amount: 1250 }],
