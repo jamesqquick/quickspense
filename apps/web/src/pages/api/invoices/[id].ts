@@ -9,7 +9,7 @@ import { deleteInvoice } from "@/lib/invoiceVoid";
 
 export const GET: APIRoute = async ({ params, locals }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
   const invoiceId = params.id!;
 
   const invoice = await invoices.getInvoice(db, invoiceId, user.id);
@@ -28,7 +28,7 @@ export const GET: APIRoute = async ({ params, locals }) => {
 export const PATCH: APIRoute = async ({ params, request, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
     const invoiceId = params.id!;
 
     const body = await request.json();
@@ -68,7 +68,7 @@ export const DELETE: APIRoute = async ({ params, locals }) => {
   const user = locals.user;
   if (!user) return new Response(null, { status: 401 });
   try {
-    const env = locals.runtime.env;
+    const env = locals.cloudflare.env;
     await deleteInvoice(createDb(env.DB), params.id!, user.id, env);
     return new Response(null, { status: 204 });
   } catch (e: unknown) {

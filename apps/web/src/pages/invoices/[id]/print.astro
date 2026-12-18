@@ -10,7 +10,7 @@ if (!Astro.locals.user) {
   return Astro.redirect("/login");
 }
 
-const env = Astro.locals.runtime.env;
+const env = Astro.locals.cloudflare.env;
 const db = createDb(env.DB);
 const invoiceId = Astro.params.id!;
 

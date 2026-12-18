@@ -10,8 +10,8 @@ type TriggerResult =
  *
  * In production, uses the Service Binding (`worker.fetch`).
  * In local dev (when `workerDevUrl` is set), uses a plain HTTP fetch to the
- * locally-running worker because Service Bindings don't cross separate
- * `wrangler dev` / `astro dev` processes reliably.
+ * separately running local Worker. Otherwise the development Service Binding
+ * calls the auxiliary Worker in the same runtime.
  *
  * Retries once on failure. If both attempts fail, marks the expense as
  * `failed` with a descriptive error message so the user can see what

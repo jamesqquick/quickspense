@@ -12,7 +12,7 @@ import {
  */
 export const GET: APIRoute = async ({ locals }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
 
   const profile = await businessProfiles.getBusinessProfile(db, user.id);
   if (!profile) {
@@ -38,7 +38,7 @@ export const GET: APIRoute = async ({ locals }) => {
 export const PUT: APIRoute = async ({ request, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
 
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {

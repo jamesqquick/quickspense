@@ -6,7 +6,7 @@ import { expenses, createDb } from "@quickspense/domain";
  */
 export const GET: APIRoute = async ({ locals }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
 
   const counts = await expenses.countExpensesByStatus(db, user.id);
   return new Response(JSON.stringify(counts), {

@@ -5,8 +5,7 @@ import { paymentEnv } from "./helpers/invoicePayment";
 const mocks = vi.hoisted(() => ({ voidInvoice: vi.fn(), createDb: vi.fn(() => ({})) }));
 vi.mock("@/lib/invoiceVoid", () => ({ voidInvoice: mocks.voidInvoice }));
 vi.mock("@quickspense/domain", async (original) => ({ ...await original<typeof import("@quickspense/domain")>(), createDb: mocks.createDb }));
-vi.mock("astro:schema", async () => ({ z: (await import("astro/zod")).z }));
-vi.mock("astro:actions", async () => import("../node_modules/astro/dist/actions/runtime/server.js"));
+vi.mock("astro:actions", () => import("./helpers/astroActions"));
 import { server } from "@/actions/index";
 import { POST } from "@/pages/api/invoices/[id]/void";
 
@@ -14,7 +13,7 @@ const invoiceId = "11111111-1111-4111-8111-111111111111";
 function context(authenticated = true) {
   return { [Symbol.for("astro.actionAPIContext")]: true, locals: {
     user: authenticated ? { id: "issuer" } : undefined,
-    runtime: { env: { ...paymentEnv, DB: {} } }, logger: { error: vi.fn() },
+    cloudflare: { env: { ...paymentEnv, DB: {} } }, logger: { error: vi.fn() },
   } };
 }
 const invoke = (input: unknown, ctx = context()) => server.invoice.void.call(ctx as never, input as never);

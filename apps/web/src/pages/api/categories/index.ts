@@ -3,7 +3,7 @@ import { categories, createCategorySchema, createDb } from "@quickspense/domain"
 
 export const GET: APIRoute = async ({ locals }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
+  const db = createDb(locals.cloudflare.env.DB);
   const list = await categories.listCategories(db, user.id);
   return new Response(JSON.stringify(list), {
     headers: { "Content-Type": "application/json" },
@@ -13,7 +13,7 @@ export const GET: APIRoute = async ({ locals }) => {
 export const POST: APIRoute = async ({ request, locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
 
     const body = await request.json();
     const parsed = createCategorySchema.safeParse(body);

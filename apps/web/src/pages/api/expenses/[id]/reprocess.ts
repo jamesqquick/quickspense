@@ -7,8 +7,8 @@ import { triggerExpenseWorkflow } from "../../../../lib/workflow";
  */
 export const POST: APIRoute = async ({ params, locals }) => {
   const user = locals.user!;
-  const db = createDb(locals.runtime.env.DB);
-  const worker = locals.runtime.env.WORKER;
+  const db = createDb(locals.cloudflare.env.DB);
+  const worker = locals.cloudflare.env.WORKER;
   const expenseId = params.id!;
 
   const expense = await expenses.getExpenseForUser(db, expenseId, user.id);
@@ -43,7 +43,7 @@ export const POST: APIRoute = async ({ params, locals }) => {
     expense.id,
     user.id,
     logger,
-    locals.runtime.env.WORKER_DEV_URL,
+    locals.cloudflare.env.WORKER_DEV_URL,
   );
 
   if (!triggerResult.success) {

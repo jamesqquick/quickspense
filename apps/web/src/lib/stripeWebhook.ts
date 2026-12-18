@@ -16,7 +16,7 @@ function isPaymentEvent(type: string): type is invoicePayments.InvoicePaymentEve
 }
 
 export async function handleStripeWebhook(request: Request, locals: App.Locals, endpointScope: StripeChargeScope): Promise<Response> {
-  const env = locals.runtime.env;
+  const env = locals.cloudflare.env;
   const secret = endpointScope === "connected" ? env.STRIPE_CONNECT_WEBHOOK_SECRET : env.STRIPE_WEBHOOK_SECRET;
   if (!secret || !env.STRIPE_SECRET_KEY) {
     locals.logger.error("Stripe webhook configuration is unavailable", { endpointScope });

@@ -4,7 +4,7 @@ import { categories, createDb } from "@quickspense/domain";
 export const POST: APIRoute = async ({ locals }) => {
   try {
     const user = locals.user!;
-    const db = createDb(locals.runtime.env.DB);
+    const db = createDb(locals.cloudflare.env.DB);
 
     await categories.seedGlobalCategories(db);
 

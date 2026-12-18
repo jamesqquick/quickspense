@@ -11,7 +11,7 @@ const { id } = Astro.params;
 
 // Server-side fetch so we can pick the right page heading without flashing.
 // The component re-fetches client-side too for live updates.
-const db = createDb(Astro.locals.runtime.env.DB);
+const db = createDb(Astro.locals.cloudflare.env.DB);
 const expense = await expenses.getExpenseForUser(db, id!, Astro.locals.user.id);
 
 if (!expense) {

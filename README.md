@@ -42,7 +42,7 @@ Every layer of Quickspense runs on Cloudflare's Developer Platform:
 
 | Layer | Technology |
 |---|---|
-| Web Framework | [Astro 5](https://astro.build/) with SSR via `@astrojs/cloudflare` |
+| Web Framework | [Astro 7](https://astro.build/) with SSR via `@astrojs/cloudflare` |
 | UI Islands | [React 19](https://react.dev/) for interactive components |
 | Styling | [Tailwind CSS v4](https://tailwindcss.com/) |
 | Validation | [Zod v4](https://zod.dev/) |
@@ -68,9 +68,9 @@ quickspense/
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) 22.13+ on Node 22, or Node 24+ (recommended)
-- [pnpm](https://pnpm.io/) >= 9
-- [Wrangler](https://developers.cloudflare.com/workers/wrangler/) (installed as a dev dependency)
+- [Node.js](https://nodejs.org/) 24.22 or later in the Node 24 release line
+- [pnpm](https://pnpm.io/) 11.9.0
+- [Cloudflare CLI](https://developers.cloudflare.com/cf/) (`cf`, installed as a dev dependency)
 
 ### Install
 
@@ -82,21 +82,25 @@ pnpm install
 
 ```bash
 pnpm db:migrate:local
+pnpm db:seed local
 ```
+
+Set `SEED_TEST_PASSWORD` in the gitignored root `.env` or in your shell before seeding. Sign in as
+`test@test.com` with that password. The seed adds missing fixture
+records and preserves edits, including changes to the fixture password.
 
 ### Development
 
-Run both the web app and worker in development mode:
+Build the domain package after a fresh checkout, then start local development:
 
 ```bash
-# Terminal 1 - Web app
+pnpm build:domain
 pnpm dev:web
-
-# Terminal 2 - Worker
-pnpm dev:worker
 ```
 
-The web app runs at `http://localhost:4321`.
+The web app runs at `http://localhost:4321` with a local background Worker
+attached. Run `pnpm dev:worker` separately when you need a direct MCP endpoint
+on port 8787. Both apps use the checkout's `.wrangler/` state.
 
 ### Build
 
@@ -106,14 +110,98 @@ pnpm build
 
 ### Deploy
 
+Before the first production deploy with `cf`, set `PRODUCTION_DATABASE_ID`
+in your shell and check the existing migration ledger:
+
+```bash
+pnpm exec cf d1 migrations list "$PRODUCTION_DATABASE_ID" --dir migrations
+```
+
+Resolve any missing historical entries before running migrations. In
+particular, `0007_better_auth.sql` should already be recorded in production.
+
 ```bash
 # Apply additive migrations before serving the updated app
 pnpm db:migrate:remote
 
 # Deploy both workers
-pnpm deploy:web
 pnpm deploy:worker
+pnpm deploy:web
 ```
+
+For production Workers Builds, use the repository root and keep the existing
+production build triggers. The deploy commands are
+`pnpm build:domain && pnpm deploy:web` and
+`pnpm build:domain && pnpm deploy:worker`, respectively.
+
+## Worker Previews
+
+Cloudflare Workers Builds publishes a stable `quickspense-web` URL for each
+branch and posts it on the pull request. All Previews share
+`quickspense-preview-db`, `quickspense-preview-receipts`, and a background Worker
+named `quickspense-worker-staging`. A PR can exercise receipt processing against
+that deployed Worker. Test unmerged background Worker code and D1 migrations
+locally. Preview builds do not run migrations or seed writes.
+
+### One-time setup
+
+1. Sign in with `pnpm exec cf auth login` and select the account that hosts
+   Quickspense. Create the resources once, then set
+   `QUICKSPENSE_PREVIEW_DATABASE_ID` to the returned database UUID in your shell.
+
+   ```bash
+   pnpm exec cf d1 create --name quickspense-preview-db
+   pnpm exec cf r2 buckets create --name quickspense-preview-receipts
+   ```
+2. Apply `pnpm db:migrate:preview`, then set a test-only `SEED_TEST_PASSWORD`
+   in your shell and run `pnpm db:seed preview`. Both commands verify the
+   database name and UUID before writing. In Cloudflare, store
+   `SEED_TEST_PASSWORD` as a secret in the Preview build environment.
+   Set it separately in the shell when running the seed manually.
+3. Deploy the background Worker with `pnpm deploy:worker:staging`. Use a
+   Preview-only `BETTER_AUTH_SECRET` in both this Worker and the web Worker's
+   **Previews Base** runtime settings. Use the deployment command's
+   `--secrets-file` option for the staging Worker or set its secret in Cloudflare.
+   Check that Previews Base has no production secrets or bindings. Existing
+   Previews need the secret set individually.
+4. In Workers Builds for `quickspense-web`, enable native Preview Builds for
+   trusted branches. If the Worker uses legacy branch previews, switch it to
+   [Worker Previews](https://developers.cloudflare.com/workers/ci-cd/builds/build-branches/#existing-workers-connected-to-builds)
+   first. Set the root directory to the repository root and the Preview
+   command to `pnpm deploy:preview`. That command runs the build, so leave
+   the separate Preview build command blank. In the Worker's **Domains**
+   tab, enable the `workers.dev` Preview host. Set Preview build variables
+   `QUICKSPENSE_PREVIEW_DATABASE_ID` and `QUICKSPENSE_PREVIEW_SUBDOMAIN` to
+   the shared database UUID and the account's `workers.dev` subdomain.
+   The Preview build token needs D1 read access to verify the database name
+   before deploying. Use the same UUID when deploying the staging Worker.
+   Workers Builds supplies `WORKERS_CI_BRANCH`. Branches created before this
+   setup need the Preview configuration from `main`. Enable branch auto-delete
+   if you want the branch URL removed when its Git branch is deleted.
+5. Verify two PRs receive different URLs and that pushing an update keeps the
+   existing branch URL. Use the stable URL for sign-in. Verify both PRs can
+   read the same synthetic data and process a synthetic receipt. Reseed and
+   verify changes made during the review still exist.
+
+Preview URLs are public by default. Use only synthetic records, receipts, and
+test accounts. Configure Cloudflare Access if reviewers need restricted
+access. Google sign-in, Stripe payments, outbound email, and MCP connections
+are unavailable in Previews. Use the staging Worker for receipt processing
+and Preview-safe credentials only.
+
+### Maintaining shared data
+
+From updated `main`, run `pnpm db:migrate:preview` for merged migrations and
+`pnpm db:seed preview` after fixture changes. Keep migrations compatible with
+active branches, and rebuild branches after a schema change if necessary.
+Update the staging Worker from `main` when background processing changes.
+Add synthetic cases in `apps/web/scripts/quickspense-fixtures.ts` with stable
+IDs so reseeding does not overwrite review data.
+
+For a manual deploy, set the same two Preview build variables in your shell,
+then run `WORKERS_CI_BRANCH="$(git branch --show-current)" pnpm deploy:preview`.
+Keep the normalized branch name short enough for the 63-character hostname
+label, including `-quickspense-web`.
 
 ## Testing Invoicing Locally
 
@@ -136,8 +224,8 @@ use HTTPS. HTTP redirects are allowed only for loopback addresses in test mode.
 The client ID and secret key must belong to the same platform and environment.
 
 Set these values in the gitignored `apps/web/.dev.vars`, then restart the dev
-server. Configure production secrets through Wrangler's interactive secret
-commands, never through committed source or command-line key values.
+server. Configure production secrets in the Worker's runtime settings, or
+deploy with `cf deploy --secrets-file` and a private file.
 
 | Variable | Purpose |
 |---|---|
@@ -147,7 +235,7 @@ commands, never through committed source or command-line key values.
 | `STRIPE_CONNECT_WEBHOOK_SECRET` | Signing secret for the connected-account endpoint |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret for the original platform endpoint |
 
-The live Connect client ID is configured in `apps/web/wrangler.jsonc`. For local
+The live Connect client ID is configured in `apps/web/cloudflare.config.ts`. For local
 development, override it with the sandbox client ID in `apps/web/.dev.vars`.
 The `.dev.vars.example` file includes the sandbox ID and localhost application
 URL; local values override the production configuration.
@@ -212,8 +300,8 @@ processing payments, and remains retryable after an ambiguous expiration.
 
 Under `astro dev`, the email binding is unavailable. Sending returns the payment
 URL inline on the invoice detail page. Local D1 state lives in this checkout's
-root `.wrangler/`; use `--local --persist-to=../../.wrangler` for web-directory
-Wrangler commands. Do not run sandbox tests against production bindings.
+root `.wrangler/`. From the repo root, `cf d1 raw` accepts
+`--local --persist-to=.wrangler` to query that state.
 
 ### Payment and authorization recovery
 
@@ -267,10 +355,9 @@ sessions overwritten in the old single-session invoice field:
 
 Apply migrations `0008` through `0016` before serving the updated web app and
 deploy compatible domain/web/worker builds together. Both webhook endpoints must
-remain reachable. Verify the migration history first: `0000_baseline.sql` is a
-Drizzle snapshot overlapping the operational `0001` and `0002` migrations. The
-tests exercise the operational `0001` through `0016` chain and populated upgrades;
-do not blindly apply both baseline and initial migrations to a fresh database.
+remain reachable. `migrations/meta/0000_baseline.sql` is a Drizzle snapshot
+overlapping the operational `0001` and `0002` migrations. The D1 migration
+command applies only the top-level operational SQL files.
 
 Workers Builds deploys `main` on merge and does not apply D1 migrations.
 Apply `0016_manual_invoice_status.sql` to production D1 before merging code

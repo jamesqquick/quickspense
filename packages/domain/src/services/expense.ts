@@ -2,7 +2,7 @@ import { eq, ne, and, or, desc, gte, lte, like, sql, count, getTableColumns, isN
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../db/index.js";
 import { expenses, categories, parsedExpenses, expenseReceiptDeletions } from "../db/schema.js";
-import type { Expense, ExpenseListItem, ExpenseStatus, ExpenseSummary, PaginatedResult } from "../types.js";
+import type { Expense, ExpenseListItem, ExpenseOverview, ExpenseStatus, ExpenseSummary, PaginatedResult } from "../types.js";
 import { ConflictError, NotFoundError, InvalidStateTransitionError } from "../errors.js";
 import { validateReceiptFile } from "../receipt-file.js";
 import { latestParsedExpenseOrder } from "./parse.js";
@@ -168,22 +168,21 @@ export async function createManualExpense(
   };
 }
 
-export async function listExpenses(
+type ExpenseListFilters = {
+  status?: ExpenseStatus;
+  startDate?: string;
+  endDate?: string;
+  categoryId?: string;
+  search?: string;
+};
+
+function expenseListScope(
   db: Database,
   userId: string,
-  opts: {
-    status?: ExpenseStatus;
-    startDate?: string;
-    endDate?: string;
-    categoryId?: string;
-    search?: string;
-    limit?: number;
-    offset?: number;
-    includeDraftPreview?: boolean;
-  } = {},
-): Promise<PaginatedResult<ExpenseListItem>> {
-  const { status, startDate, endDate, categoryId, search, limit = 20, offset = 0 } = opts;
-  const includeDraft = opts.includeDraftPreview && (!status || status === "needs_review");
+  { status, startDate, endDate, categoryId, search }: ExpenseListFilters,
+  includeDraftPreview: boolean,
+) {
+  const includeDraft = includeDraftPreview && (!status || status === "needs_review");
   const isDraft = eq(expenses.status, "needs_review");
   const date = includeDraft
     ? sql`case when ${isDraft} then ${parsedExpenses.purchase_date} else ${expenses.expense_date} end`
@@ -204,19 +203,40 @@ export async function listExpenses(
     );
   }
 
-  const where = and(...conditions);
-
-  const order = [desc(expenses.updated_at), desc(expenses.created_at), desc(expenses.id)];
-  if (includeDraft) {
-    const latestDraftId = db
+  const latestDraftId = includeDraft
+    ? db
       .select({ id: parsedExpenses.id })
       .from(parsedExpenses)
       .where(eq(parsedExpenses.expense_id, expenses.id))
       .orderBy(...latestParsedExpenseOrder)
-      .limit(1);
-    const join = and(isDraft, eq(parsedExpenses.id, latestDraftId));
-    const countQuery = db.select({ total: count() }).from(expenses);
-    const [rows, [{ total }]] = await db.batch([
+      .limit(1)
+    : null;
+
+  return {
+    where: and(...conditions),
+    draftJoin: latestDraftId ? and(isDraft, eq(parsedExpenses.id, latestDraftId)) : undefined,
+    isDraft,
+  };
+}
+
+export async function listExpenses(
+  db: Database,
+  userId: string,
+  opts: ExpenseListFilters & {
+    limit?: number;
+    offset?: number;
+    includeDraftPreview?: boolean;
+    includeOverview?: boolean;
+  } = {},
+): Promise<PaginatedResult<ExpenseListItem> & { overview?: ExpenseOverview }> {
+  const { startDate, endDate, search, limit = 20, offset = 0, includeDraftPreview = false } = opts;
+  const scope = expenseListScope(db, userId, opts, includeDraftPreview);
+  const { where, draftJoin } = scope;
+  const order = [desc(expenses.updated_at), desc(expenses.created_at), desc(expenses.id)];
+  if (draftJoin) {
+    const countQuery = db.select({ total: count().as("total") }).from(expenses);
+    const overviewQueries = opts.includeOverview ? [expenseOverviewQuery(db, scope)] : [];
+    const [rows, [{ total }], overviewRows] = await db.batch([
       db.select({
         ...getTableColumns(expenses),
         draft: {
@@ -230,13 +250,14 @@ export async function listExpenses(
         },
       })
         .from(expenses)
-        .leftJoin(parsedExpenses, join)
+        .leftJoin(parsedExpenses, draftJoin)
         .where(where)
         .orderBy(...order)
         .limit(limit)
         .offset(offset),
-      (search || startDate || endDate ? countQuery.leftJoin(parsedExpenses, join) : countQuery)
+      (search || startDate || endDate ? countQuery.leftJoin(parsedExpenses, draftJoin) : countQuery)
         .where(where),
+      ...overviewQueries,
     ]);
     const items = rows.map(({ draft, ...row }): ExpenseListItem => {
       const expense = row as Expense;
@@ -244,18 +265,21 @@ export async function listExpenses(
       const { expenseId: _expenseId, ...preview } = draft;
       return { ...expense, draft: preview };
     });
-    return { items, total, limit, offset };
+    return overviewRows
+      ? { items, total, limit, offset, overview: summarizeExpenseOverview(overviewRows) }
+      : { items, total, limit, offset };
   }
 
-  const [items, [{ total }]] = await Promise.all([
-    db.select().from(expenses).where(where).orderBy(...order).limit(limit).offset(offset) as Promise<Expense[]>,
-    db
-      .select({ total: count() })
-      .from(expenses)
-      .where(where),
-  ]);
-
-  return { items, total, limit, offset };
+  const pageQuery = db.select().from(expenses).where(where).orderBy(...order).limit(limit).offset(offset);
+  const countQuery = db.select({ total: count().as("total") }).from(expenses).where(where);
+  if (opts.includeOverview) {
+    const [items, [{ total }], overviewRows] = await db.batch([
+      pageQuery, countQuery, expenseOverviewQuery(db, scope),
+    ]);
+    return { items: items as Expense[], total, limit, offset, overview: summarizeExpenseOverview(overviewRows) };
+  }
+  const [items, [{ total }]] = await Promise.all([pageQuery, countQuery]);
+  return { items: items as Expense[], total, limit, offset };
 }
 
 /**
@@ -545,6 +569,48 @@ export async function countExpensesByStatus(
   return counts;
 }
 
+export async function getExpenseOverview(
+  db: Database,
+  userId: string,
+  filters: ExpenseListFilters = {},
+): Promise<ExpenseOverview> {
+  const scope = expenseListScope(db, userId, filters, true);
+  return summarizeExpenseOverview(await expenseOverviewQuery(db, scope));
+}
+
+function expenseOverviewQuery(
+  db: Database,
+  { where, draftJoin, isDraft }: ReturnType<typeof expenseListScope>,
+) {
+  const displayedAmount = draftJoin
+    ? sql`CASE WHEN ${isDraft} THEN ${parsedExpenses.total_amount} ELSE ${expenses.amount} END`
+    : expenses.amount;
+  const displayedCurrency = draftJoin
+    ? sql`CASE WHEN ${isDraft} THEN ${parsedExpenses.currency} ELSE ${expenses.currency} END`
+    : expenses.currency;
+  const currency = sql<string | null>`NULLIF(UPPER(TRIM(${displayedCurrency})), '')`;
+  const query = db
+    .select({
+      currency: currency.as("currency"),
+      amount: sql<number | null>`SUM(${displayedAmount})`.as("amount"),
+      count: count().as("count"),
+    })
+    .from(expenses);
+  return (draftJoin ? query.leftJoin(parsedExpenses, draftJoin) : query)
+    .where(where)
+    .groupBy(currency)
+    .orderBy(currency);
+}
+
+function summarizeExpenseOverview(
+  rows: Awaited<ReturnType<typeof expenseOverviewQuery>>,
+): ExpenseOverview {
+  return {
+    count: rows.reduce((total, row) => total + row.count, 0),
+    totals: rows.flatMap(({ currency, amount }) => amount === null ? [] : [{ currency, amount }]),
+  };
+}
+
 /**
  * Spending summary across the user's `active` expenses. Excludes processing /
  * needs_review / failed rows so unconfirmed AI parses don't pollute totals.
@@ -552,18 +618,9 @@ export async function countExpensesByStatus(
 export async function getExpenseSummary(
   db: Database,
   userId: string,
-  opts: { startDate?: string; endDate?: string } = {},
+  range: Pick<ExpenseListFilters, "startDate" | "endDate"> = {},
 ): Promise<ExpenseSummary> {
-  const { startDate, endDate } = opts;
-
-  const conditions: SQL[] = [
-    eq(expenses.user_id, userId),
-    eq(expenses.status, "active"),
-  ];
-  if (startDate) conditions.push(gte(expenses.expense_date, startDate));
-  if (endDate) conditions.push(lte(expenses.expense_date, endDate));
-
-  const where = and(...conditions);
+  const { where } = expenseListScope(db, userId, { ...range, status: "active" }, false);
 
   const [totals] = await db
     .select({

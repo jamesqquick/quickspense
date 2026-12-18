@@ -11,7 +11,7 @@ export const POST: APIRoute = async ({ params, locals }) => {
   const input = payInvoiceSchema.safeParse({ payToken: params.token });
   if (!input.success) return new Response(JSON.stringify({ error: "Invalid invoice payment link" }), { status: 400, headers });
   try {
-    const env = locals.runtime.env;
+    const env = locals.cloudflare.env;
     const result = await payInvoice(createDb(env.DB), input.data, env);
     return new Response(JSON.stringify(result), { headers });
   } catch (error) {

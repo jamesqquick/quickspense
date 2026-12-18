@@ -4,12 +4,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --persist-to=../../.wrangler",
-    "build": "wrangler deploy --dry-run --outdir=dist",
+    "dev": "cf dev",
+    "build": "cf build",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "deploy": "wrangler deploy --dry-run --outdir=dist && wrangler deploy",
-    "preview": "wrangler versions upload --dry-run --outdir=dist"
+    "deploy": "cf deploy --no-provision",
+    "deploy:staging": "node ../../scripts/d1.ts verify preview && cf deploy --mode staging --no-provision",
+    "preview": "cf workers versions create --dry-run"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
@@ -19,9 +20,11 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.1.1",
     "@cloudflare/workers-types": "^4.20250410.0",
+    "cf": "^1.1.0",
     "typescript": "^5.7.0",
-    "vitest": "^4.1.5",
-    "wrangler": "^4.0.0"
+    "vite": "^8.4.4",
+    "vitest": "^4.1.5"
   }
 }

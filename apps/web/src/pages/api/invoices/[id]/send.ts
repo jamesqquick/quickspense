@@ -19,7 +19,7 @@ export const POST: APIRoute = async ({ params, locals }) => {
     });
   }
   try {
-    const env = locals.runtime.env;
+    const env = locals.cloudflare.env;
     const db = createDb(env.DB);
     const invoiceId = params.id!;
     const existing = await invoices.getInvoice(db, invoiceId, user.id);

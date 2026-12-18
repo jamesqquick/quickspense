@@ -11,7 +11,7 @@ vi.mock("@/lib/invoiceCheckout", async (original) => ({
 }));
 vi.mock("@/lib/stripe", () => ({ createStripeClient: mocks.createStripeClient, getGuardedStripeLivemode: () => false }));
 import { POST } from "@/pages/api/invoices/[id]/send";
-const context = () => ({ params: { id: "invoice_issuer" }, locals: { user: { id: "issuer" }, logger: { error: vi.fn(), warn: vi.fn() }, runtime: { env: { ...paymentEnv, DB: {} } } } });
+const context = () => ({ params: { id: "invoice_issuer" }, locals: { user: { id: "issuer" }, logger: { error: vi.fn(), warn: vi.fn() }, cloudflare: { env: { ...paymentEnv, DB: {} } } } });
 beforeEach(() => {
   vi.resetAllMocks(); mocks.getInvoice.mockResolvedValue(invoiceFixture({ status: "draft" }));
   mocks.markInvoiceSent.mockResolvedValue(invoiceFixture()); mocks.refreshInvoiceStripeConnection.mockResolvedValue(connectionFixture());

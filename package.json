@@ -1,6 +1,8 @@
 {
   "name": "quickspense",
   "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "type": "module",
   "scripts": {
     "dev:web": "pnpm --filter @quickspense/web dev",
     "dev:worker": "pnpm --filter @quickspense/worker dev",
@@ -12,15 +14,19 @@
     "build:worker": "pnpm --filter @quickspense/worker build",
     "deploy:web": "pnpm --filter @quickspense/web run deploy",
     "deploy:worker": "pnpm --filter @quickspense/worker run deploy",
+    "deploy:preview": "pnpm build:domain && pnpm --filter @quickspense/web run deploy:preview",
+    "deploy:worker:staging": "pnpm build:domain && pnpm --filter @quickspense/worker run deploy:staging",
     "preview:worker": "pnpm --filter @quickspense/worker run preview",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "pnpm --filter @quickspense/web exec wrangler d1 migrations apply quickspense-db --local --persist-to=../../.wrangler",
-    "db:migrate:remote": "pnpm --filter @quickspense/web exec wrangler d1 migrations apply quickspense-db --remote",
+    "db:migrate:local": "node scripts/d1.ts migrate local",
+    "db:migrate:remote": "node scripts/d1.ts migrate production",
+    "db:migrate:preview": "node scripts/d1.ts migrate preview",
+    "db:seed": "node --env-file-if-exists=.env apps/web/scripts/seed.ts",
     "db:studio": "drizzle-kit studio"
   },
   "devDependencies": {
-    "drizzle-kit": "^0.31.10",
-    "wrangler": "^4.84.1"
+    "cf": "1.1.0",
+    "drizzle-kit": "^0.31.10"
   },
   "dependencies": {
     "tslib": "^2.8.1"

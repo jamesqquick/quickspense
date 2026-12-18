@@ -21,7 +21,7 @@ describe("public invoice PDF failure logs", () => {
       const error = vi.fn();
       const response = await GET({
         params: { token: payToken },
-        locals: { runtime: { env: { DB: {} } }, logger: { error } },
+        locals: { cloudflare: { env: { DB: {} } }, logger: { error } },
       } as Parameters<typeof GET>[0]);
 
       expect(response.status).toBe(500);

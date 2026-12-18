@@ -19,7 +19,7 @@ it.each(["1e+21", "42cents", "9007199254740992"])("rejects invalid or unsafe cen
   form.set("merchant", "Test Coffee");
   form.set("expense_date", "2026-12-16");
   form.set("amount", amount);
-  const locals = { runtime: { env: {} } } as App.Locals;
+  const locals = { cloudflare: { env: {} } } as App.Locals;
 
   await expect(createExpenseFromForm(form, locals, "owner")).rejects.toThrow();
   expect(expenses.createManualExpense).not.toHaveBeenCalled();

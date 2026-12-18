@@ -12,8 +12,8 @@ import { expenses, createDb, PDF_RECEIPT_TYPE } from "@quickspense/domain";
 export const GET: APIRoute = async ({ params, locals, request }) => {
   const user = locals.user;
   if (!user) return new Response("Unauthorized", { status: 401 });
-  const db = createDb(locals.runtime.env.DB);
-  const bucket = locals.runtime.env.BUCKET;
+  const db = createDb(locals.cloudflare.env.DB);
+  const bucket = locals.cloudflare.env.BUCKET;
   const expenseId = params.id!;
 
   const expense = await expenses.getExpenseForUser(db, expenseId, user.id);

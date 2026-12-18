@@ -4,14 +4,13 @@ import { payToken, paymentEnv } from "./helpers/invoicePayment";
 const mocks = vi.hoisted(() => ({ payInvoice: vi.fn(), createDb: vi.fn(() => ({})) }));
 vi.mock("@/lib/invoiceCheckout", () => ({ payInvoice: mocks.payInvoice }));
 vi.mock("@quickspense/domain", async (original) => ({ ...await original<typeof import("@quickspense/domain")>(), createDb: mocks.createDb }));
-vi.mock("astro:schema", async () => ({ z: (await import("astro/zod")).z }));
 // Use Astro's real parser/Action wrapper, while replacing only its virtual module entry point.
-vi.mock("astro:actions", async () => import("../node_modules/astro/dist/actions/runtime/server.js"));
+vi.mock("astro:actions", () => import("./helpers/astroActions"));
 import { server } from "@/actions/index";
 import { POST } from "@/pages/api/invoices/public/[token]/checkout";
 
 function context() {
-  return { [Symbol.for("astro.actionAPIContext")]: true, locals: { runtime: { env: { ...paymentEnv, DB: {} } }, logger: { error: vi.fn() } } };
+  return { [Symbol.for("astro.actionAPIContext")]: true, locals: { cloudflare: { env: { ...paymentEnv, DB: {} } }, logger: { error: vi.fn() } } };
 }
 const invoke = (input: unknown, ctx = context()) => server.invoice.pay.call(ctx as never, input as never);
 beforeEach(() => { vi.resetAllMocks(); mocks.payInvoice.mockResolvedValue({ status: "processing" }); });

@@ -51,7 +51,7 @@ describe("POST /api/invoices", () => {
       }),
       locals: {
         user: { id: "user-id" },
-        runtime: { env: { DB: {} } },
+        cloudflare: { env: { DB: {} } },
         logger: { error: vi.fn() },
       },
     } as Parameters<typeof POST>[0]);
@@ -75,7 +75,7 @@ describe("POST /api/invoices", () => {
       }),
       locals: {
         user: { id: "user-id" },
-        runtime: { env: { DB: {} } },
+        cloudflare: { env: { DB: {} } },
         logger: { error: vi.fn() },
       },
     } as Parameters<typeof PATCH>[0]);
@@ -100,7 +100,7 @@ describe("POST /api/invoices", () => {
       }),
       locals: {
         user: { id: "user-id" },
-        runtime: { env: { DB: {} } },
+        cloudflare: { env: { DB: {} } },
         logger: { error },
       },
     } as Parameters<typeof PATCH>[0]);
@@ -124,7 +124,7 @@ describe("POST /api/invoices/public/:token/checkout", () => {
     const response = await checkout({
       params: { token: payToken },
       locals: {
-        runtime: { env },
+        cloudflare: { env },
         logger: { error: vi.fn() },
       },
     } as Parameters<typeof checkout>[0]);
