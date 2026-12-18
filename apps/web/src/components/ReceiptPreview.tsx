@@ -74,11 +74,14 @@ export function ReceiptPreview({ expense, onDeleted }: Props) {
       ) : (
         <div className="relative">
           {receiptActions}
-          <img
-            src={url}
-            alt="Receipt"
-            className="w-full max-h-[60vh] lg:max-h-none object-contain rounded-2xl border border-white/10 bg-black/20"
-          />
+          <div
+            role="region"
+            aria-label="Receipt image preview"
+            tabIndex={0}
+            className="max-h-[60dvh] overflow-y-auto rounded-2xl border border-white/10 bg-black/20 [scrollbar-width:thin]"
+          >
+            <img src={url} alt="Receipt" className="h-auto w-full" />
+          </div>
         </div>
       )}
       <DialogContent className="max-w-sm" showClose={!deleting}>
