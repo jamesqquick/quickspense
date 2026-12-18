@@ -8,8 +8,9 @@ import type {
   ExpenseStatusUpdate,
   ExpenseWithParsedData,
 } from "@quickspense/domain";
-import { EXPENSE_PROGRESS_STEPS, EXPENSE_STEP_LABELS, PDF_RECEIPT_TYPE } from "@quickspense/domain";
+import { EXPENSE_PROGRESS_STEPS, EXPENSE_STEP_LABELS } from "@quickspense/domain";
 import { ExpenseDeleteConfirm } from "./ExpenseDeleteConfirm";
+import { ReceiptPreview } from "./ReceiptPreview";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +23,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FileText, Trash2 } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { getApiErrorMessage } from "@/lib/apiError";
 
 type Props = {
@@ -38,6 +39,10 @@ function parseCents(value: string): number | null {
   const num = parseFloat(value);
   if (isNaN(num)) return null;
   return Math.round(num * 100);
+}
+
+function withoutReceipt(expense: Expense): Expense {
+  return { ...expense, file_key: null, file_name: null, file_size: null, file_type: null };
 }
 
 type BadgeVariant = "muted" | "warning" | "info" | "success" | "destructive";
@@ -60,7 +65,7 @@ const STATUS_LABEL: Record<ExpenseStatus, string> = {
  * Unified expense detail view. Behavior depends on `expense.status`:
  *   - `processing`: live progress UI (WebSocket + polling fallback), read-only.
  *   - `needs_review`: editable parsed fields + Finalize button.
- *   - `active`: editable expense fields, image preview if attached.
+ *   - `active`: editable expense fields, receipt preview if attached.
  *   - `failed`: error message + Reprocess button + manual entry fallback.
  */
 export function ExpenseReview({ expenseId }: Props) {
@@ -75,6 +80,8 @@ export function ExpenseReview({ expenseId }: Props) {
   const [usingWebSocket, setUsingWebSocket] = useState(false);
   const [pollGaveUp, setPollGaveUp] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
+  const deletedReceiptKey = useRef<string | null>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
 
   // Editable fields
   const [merchant, setMerchant] = useState("");
@@ -114,7 +121,11 @@ export function ExpenseReview({ expenseId }: Props) {
       const res = await fetch(`/api/expenses/${expenseId}`);
       if (!res.ok) throw new Error("Failed to fetch");
       const data = (await res.json()) as ExpenseWithParsedData;
-      setExpense(data.expense);
+      setExpense(
+        deletedReceiptKey.current && data.expense.file_key === deletedReceiptKey.current
+          ? withoutReceipt(data.expense)
+          : data.expense,
+      );
       setParsed(data.parsed);
       populateFromExpense(data.expense, data.parsed);
     } catch {
@@ -369,7 +380,6 @@ export function ExpenseReview({ expenseId }: Props) {
   }
 
   const hasReceipt = !!expense.file_key;
-  const receiptUrl = `/api/expenses/${expenseId}/image`;
   const isProcessing = expense.status === "processing";
   const isNeedsReview = expense.status === "needs_review";
   const isActive = expense.status === "active";
@@ -392,30 +402,20 @@ export function ExpenseReview({ expenseId }: Props) {
       }
     >
       {hasReceipt && (
-        <div>
-          {expense.file_type === PDF_RECEIPT_TYPE ? (
-            <div className="space-y-3 rounded-2xl border border-white/10 bg-black/20 p-4">
-              <p className="flex items-center gap-2 text-sm text-slate-300">
-                <FileText className="size-5 shrink-0" aria-hidden="true" />
-                <span className="break-all">{expense.file_name || "Receipt PDF"}</span>
-              </p>
-              <Button asChild variant="outline">
-                <a href={receiptUrl} download={expense.file_name || "receipt.pdf"}>
-                  Download receipt PDF
-                </a>
-              </Button>
-            </div>
-          ) : (
-            <img
-              src={receiptUrl}
-              alt="Receipt"
-              className="w-full max-h-[60vh] lg:max-h-none object-contain rounded-2xl border border-white/10 bg-black/20"
-            />
-          )}
-        </div>
+        <ReceiptPreview
+          key={`${expense.id}:${expense.file_key}`}
+          expense={expense}
+          onDeleted={() => {
+            deletedReceiptKey.current = expense.file_key;
+            setExpense((current) =>
+              current && current.file_key === deletedReceiptKey.current ? withoutReceipt(current) : current,
+            );
+            requestAnimationFrame(() => detailsRef.current?.focus());
+          }}
+        />
       )}
 
-      <div className="space-y-6">
+      <div ref={detailsRef} tabIndex={-1} aria-label="Expense details" className="space-y-6">
         {(expense.status !== "active" || expense.error_message) && (
           <div className="flex items-center gap-3 flex-wrap">
             {expense.status !== "active" && (

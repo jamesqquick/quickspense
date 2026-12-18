@@ -2,6 +2,7 @@ import { defineConfig } from "astro/config";
 import cloudflare from "@astrojs/cloudflare";
 import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
+import { viteStaticCopy } from "vite-plugin-static-copy";
 import { fileURLToPath } from "node:url";
 import backgroundConfig from "../worker/cloudflare.config.ts";
 
@@ -27,6 +28,15 @@ export default defineConfig({
   }),
   integrations: [react()],
   vite: {
-    plugins: [tailwindcss()],
+    plugins: [
+      tailwindcss(),
+      viteStaticCopy({
+        targets: ["cmaps", "iccs", "standard_fonts", "wasm"].map((directory) => ({
+          src: `node_modules/pdfjs-dist/${directory}`,
+          dest: "pdfjs",
+          rename: { stripBase: 2 },
+        })),
+      }),
+    ],
   },
 });

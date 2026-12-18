@@ -1,9 +1,9 @@
-import { eq, and, or, desc, gte, lte, like, sql, count, getTableColumns } from "drizzle-orm";
+import { eq, ne, and, or, desc, gte, lte, like, sql, count, getTableColumns, isNotNull, isNull } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { Database } from "../db/index.js";
-import { expenses, categories, parsedExpenses } from "../db/schema.js";
+import { expenses, categories, parsedExpenses, expenseReceiptDeletions } from "../db/schema.js";
 import type { Expense, ExpenseListItem, ExpenseOverview, ExpenseStatus, ExpenseSummary, PaginatedResult } from "../types.js";
-import { NotFoundError, InvalidStateTransitionError } from "../errors.js";
+import { ConflictError, NotFoundError, InvalidStateTransitionError } from "../errors.js";
 import { validateReceiptFile } from "../receipt-file.js";
 import { latestParsedExpenseOrder } from "./parse.js";
 
@@ -382,7 +382,7 @@ export async function updateExpenseWorkflowId(
       workflow_id: workflowId,
       updated_at: sql`datetime('now')`,
     })
-    .where(eq(expenses.id, expenseId));
+    .where(and(eq(expenses.id, expenseId), eq(expenses.status, "processing"), isNull(expenses.workflow_id)));
 }
 
 /**
@@ -420,6 +420,120 @@ export async function finalizeExpense(
       updated_at: sql`datetime('now')`,
     })
     .where(eq(expenses.id, expenseId));
+}
+
+export async function detachExpenseReceipt(
+  db: Database,
+  expenseId: string,
+  userId: string,
+): Promise<void> {
+  const canDetach = and(
+    eq(expenses.id, expenseId),
+    eq(expenses.user_id, userId),
+    ne(expenses.status, "processing"),
+    isNotNull(expenses.file_key),
+  );
+  const [, detached] = await db.batch([
+    db.insert(expenseReceiptDeletions).select(
+      db.select({
+        expense_id: expenses.id,
+        user_id: expenses.user_id,
+        file_key: sql<string>`${expenses.file_key}`.as("file_key"),
+      }).from(expenses).where(canDetach),
+    ),
+    db.update(expenses).set({
+      file_key: null,
+      file_name: null,
+      file_size: null,
+      file_type: null,
+      updated_at: sql`datetime('now')`,
+    }).where(canDetach).returning({ id: expenses.id }),
+  ]);
+  if (detached.length) return;
+  const expense = await getExpenseForUser(db, expenseId, userId);
+  if (!expense) throw new NotFoundError("Expense", expenseId);
+  if (expense.file_key) {
+    throw new ConflictError("Wait for receipt processing to finish before deleting it.");
+  }
+}
+
+export async function finishExpenseReceiptDeletion(
+  db: Database,
+  bucket: Pick<R2Bucket, "delete">,
+  expenseId: string,
+  userId: string,
+): Promise<void> {
+  const [pending] = await db.select().from(expenseReceiptDeletions).where(and(
+    eq(expenseReceiptDeletions.expense_id, expenseId),
+    eq(expenseReceiptDeletions.user_id, userId),
+  ));
+  if (pending) await deletePendingReceipt(db, bucket, pending);
+}
+
+async function deletePendingReceipt(
+  db: Database,
+  bucket: Pick<R2Bucket, "delete">,
+  pending: typeof expenseReceiptDeletions.$inferSelect,
+): Promise<void> {
+  await bucket.delete(pending.file_key);
+  await db.delete(expenseReceiptDeletions).where(and(
+    eq(expenseReceiptDeletions.expense_id, pending.expense_id),
+    eq(expenseReceiptDeletions.file_key, pending.file_key),
+  ));
+}
+
+export async function sweepExpenseReceiptDeletions(
+  db: Database,
+  bucket: Pick<R2Bucket, "delete">,
+): Promise<void> {
+  const pending = await db.select().from(expenseReceiptDeletions).orderBy(sql`rowid`).limit(20);
+  const results = await Promise.allSettled(pending.map((receipt) => deletePendingReceipt(db, bucket, receipt)));
+  const errors = results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+  if (errors.length) throw new AggregateError(errors, "Receipt storage cleanup failed");
+}
+
+export async function claimExpenseReceiptProcessing(
+  db: Database,
+  expenseId: string,
+  userId: string,
+  workflowId: string,
+): Promise<boolean> {
+  const [claimed] = await db.update(expenses).set({
+    status: "processing",
+    error_message: null,
+    workflow_id: workflowId,
+    updated_at: sql`datetime('now')`,
+  }).where(and(
+    eq(expenses.id, expenseId),
+    eq(expenses.user_id, userId),
+    isNotNull(expenses.file_key),
+    or(
+      eq(expenses.status, "failed"),
+      and(eq(expenses.status, "processing"), or(isNull(expenses.workflow_id), eq(expenses.workflow_id, workflowId))),
+    ),
+  )).returning({ id: expenses.id });
+  return !!claimed;
+}
+
+export async function completeExpenseReceiptProcessing(
+  db: Database,
+  expenseId: string,
+  userId: string,
+  workflowId: string | null,
+  status: "needs_review" | "failed",
+  errorMessage?: string,
+): Promise<boolean> {
+  const [updated] = await db.update(expenses).set({
+    status,
+    error_message: errorMessage ?? null,
+    updated_at: sql`datetime('now')`,
+  }).where(and(
+    eq(expenses.id, expenseId),
+    eq(expenses.user_id, userId),
+    eq(expenses.status, "processing"),
+    workflowId === null ? isNull(expenses.workflow_id) : eq(expenses.workflow_id, workflowId),
+  )).returning({ id: expenses.id });
+  return !!updated;
 }
 
 export async function deleteExpense(

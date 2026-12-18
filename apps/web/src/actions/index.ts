@@ -5,6 +5,7 @@ import {
   createDb,
   DomainError,
   createManualInvoiceSchema,
+  expenses,
   invoices,
   payInvoiceSchema,
   StripeConnectionOperationConflictError,
@@ -56,6 +57,34 @@ export const server = {
           throw new ActionError({
             code: "INTERNAL_SERVER_ERROR",
             message: "We couldn't create this expense. Please try again.",
+          });
+        }
+      },
+    }),
+    deleteReceipt: defineAction({
+      input: z.strictObject({ id: z.uuid() }),
+      handler: async ({ id }, { locals }) => {
+        if (!locals.user) throw new ActionError({ code: "UNAUTHORIZED" });
+
+        try {
+          const { DB, BUCKET } = locals.cloudflare.env;
+          const db = createDb(DB);
+          await expenses.detachExpenseReceipt(db, id, locals.user.id);
+          locals.cfContext.waitUntil(
+            expenses.finishExpenseReceiptDeletion(db, BUCKET, id, locals.user.id)
+              .catch((error) => locals.logger.error("Receipt storage cleanup failed", { expenseId: id, error })),
+          );
+        } catch (error) {
+          if (error instanceof DomainError && error.statusCode === 404) {
+            throw new ActionError({ code: "NOT_FOUND", message: "Expense not found." });
+          }
+          if (error instanceof ConflictError) {
+            throw new ActionError({ code: "CONFLICT", message: error.message });
+          }
+          locals.logger.error("Receipt deletion failed", { error });
+          throw new ActionError({
+            code: "INTERNAL_SERVER_ERROR",
+            message: "We couldn't delete this receipt. Please try again.",
           });
         }
       },

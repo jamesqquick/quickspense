@@ -46,6 +46,7 @@ type QuickspenseWebEnv = {
 declare namespace App {
   interface Locals {
     cloudflare: { env: QuickspenseWebEnv };
+    cfContext: ExecutionContext;
     user?: {
       id: string;
       email: string;

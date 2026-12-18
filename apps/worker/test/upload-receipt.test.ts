@@ -12,7 +12,7 @@ vi.mock("@quickspense/domain", async (importOriginal) => {
     expenses: {
       ...domain.expenses,
       createExpenseForUpload: vi.fn(),
-      updateExpenseStatus: vi.fn(),
+      completeExpenseReceiptProcessing: vi.fn(),
       updateExpenseWorkflowId: vi.fn(),
     },
   };
@@ -40,6 +40,7 @@ describe("upload_receipt MCP tool", () => {
     vi.mocked(expenses.createExpenseForUpload).mockResolvedValue({ id: "expense" } as Awaited<
       ReturnType<typeof expenses.createExpenseForUpload>
     >);
+    vi.mocked(expenses.completeExpenseReceiptProcessing).mockResolvedValue(true);
     start.mockResolvedValue({ id: "workflow" });
     const server = createServer(env, db, "owner");
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -134,7 +135,8 @@ describe("upload_receipt MCP tool", () => {
     start.mockRejectedValue(new Error("private workflow error"));
     const { text } = await upload();
     expect(JSON.parse(text)).toMatchObject({ expenseId: "expense", status: "failed" });
-    expect(expenses.updateExpenseStatus).toHaveBeenCalledWith(db, "expense", "failed", expect.any(String));
+    expect(expenses.completeExpenseReceiptProcessing)
+      .toHaveBeenCalledWith(db, "expense", "owner", null, "failed", expect.any(String));
     expect(remove).not.toHaveBeenCalled();
     expect(text).not.toContain("private workflow error");
   });
@@ -142,7 +144,7 @@ describe("upload_receipt MCP tool", () => {
   it("returns the saved expense if scheduling and the status update both fail", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     start.mockRejectedValue(new Error("private workflow error"));
-    vi.mocked(expenses.updateExpenseStatus).mockRejectedValue(new Error("private database error"));
+    vi.mocked(expenses.completeExpenseReceiptProcessing).mockRejectedValue(new Error("private database error"));
     const { isError, text } = await upload();
     expect(isError).toBeFalsy();
     expect(JSON.parse(text)).toEqual({

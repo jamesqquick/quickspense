@@ -5,7 +5,7 @@ import { expenses, createDb, PDF_RECEIPT_TYPE } from "@quickspense/domain";
  * Serve an expense's receipt from R2.
  *
  * Authz is enforced via the session cookie: only the owning user can fetch.
- * ETag-based revalidation and a 1-hour private cache keep repeat loads cheap.
+ * Images revalidate before reuse so a deleted receipt stops being served.
  *
  * The existing URL serves images inline and PDFs as downloads.
  */
@@ -28,7 +28,7 @@ export const GET: APIRoute = async ({ params, locals, request }) => {
 
   const etag = `"${head.httpEtag.replace(/"/g, "")}"`;
   const isPdf = expense.file_type === PDF_RECEIPT_TYPE;
-  const cacheControl = isPdf ? "private, no-store" : "private, max-age=3600, must-revalidate";
+  const cacheControl = isPdf ? "private, no-store" : "private, no-cache";
   const ifNoneMatch = request.headers.get("If-None-Match");
   if (ifNoneMatch && ifNoneMatch === etag) {
     return new Response(null, {

@@ -1,4 +1,4 @@
-import { bindings, defineConfig, exports } from "cf/config";
+import { bindings, defineConfig, exports, triggers } from "cf/config";
 import {
   previewBucketName,
   previewDatabaseName,
@@ -21,6 +21,7 @@ export default defineConfig(({ mode, isPreview }) => {
       compatibilityFlags: ["nodejs_compat"],
       entrypoint: "src/index.ts",
       observability: { enabled: true },
+      triggers: [triggers.scheduled({ schedule: "0 * * * *" })],
       env: {
         BETTER_AUTH_URL: !staging && bindings.text(mode === "development" ? "http://localhost:8787" : "https://quickspense.com"),
         BETTER_AUTH_SECRET: bindings.secret(),
